@@ -114,7 +114,10 @@
   }
   const nativeAlert=window.alert,nativeConfirm=window.confirm;
   window.alert=message=>{dialog(message,false);};
-  window.confirm=message=>{dialog(message,true);return true;};
+  // Keep destructive and purchase confirmations fail-closed until each game
+  // action is migrated to an asynchronous in-page dialog with an explicit
+  // continuation callback. Never silently approve a native confirm call.
+  window.confirm=nativeConfirm;
   window.addEventListener('beforeunload',()=>{window.alert=nativeAlert;window.confirm=nativeConfirm;clearInterval(pickupTimer);});
   document.addEventListener('pointerdown',e=>{const select=e.target.closest?.('select');if(!select||select.dataset.smdCustom)return;e.preventDefault();select.dataset.smdCustom='1';select.classList.add('smd-native-hidden');const values=[...select.options].map(o=>({value:o.value,label:o.textContent,selected:o.selected}));const holder=document.createElement('div');holder.className='smd-custom-dialog';holder.style.cssText='position:fixed;inset:0;z-index:2147483644;background:#0e1712a8;display:grid;place-items:end center;padding:12px';holder.innerHTML='<div style="width:min(460px,100%);max-height:70vh;overflow:auto;background:#f3e6c8;border:2px solid #9b793f;border-radius:12px;padding:10px;color:#4b3b27"></div>';const list=holder.firstElementChild;values.forEach(v=>{const b=document.createElement('button');b.type='button';b.textContent=v.label;b.style.cssText='display:block;width:100%;min-height:46px;text-align:left;margin:3px 0;padding:8px 10px;background:'+(v.selected?'#d6bd87':'#fbf0d5')+';border:1px solid #b2935e;border-radius:7px;color:#4b3b27;font:inherit';b.onclick=()=>{select.value=v.value;select.dispatchEvent(new Event('change',{bubbles:true}));holder.remove();select.classList.remove('smd-native-hidden');delete select.dataset.smdCustom};list.append(b)});holder.addEventListener('click',e=>{if(e.target===holder){holder.remove();select.classList.remove('smd-native-hidden');delete select.dataset.smdCustom}});document.body.append(holder);},true);
   document.addEventListener('click',e=>{const b=e.target.closest?.('button');if(!b)return;const text=b.textContent||'';if(/길들이기|조련/.test(text))window.__smdLastTameClick=performance.now();},true);
