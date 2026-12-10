@@ -1,6 +1,6 @@
-// v8 clears cached depth-renderer code after restoring the original V64 presentation.
-const CACHE_NAME = 'sinmyodam-game-v8';
-const MOTION_CACHE = 'sinmyodam-character-motions-v2';
+// v9 clears custom motion atlases and restores the bundled V64 character motions.
+const CACHE_NAME = 'sinmyodam-game-v9';
+const MOTION_CACHE = 'sinmyodam-character-motions-v3';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
 self.addEventListener('install', event => {
