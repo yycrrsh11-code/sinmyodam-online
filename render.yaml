@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm ci && bash scripts/fetch-foundation.sh
+    buildCommand: npm install --omit=dev && bash scripts/fetch-foundation.sh
     startCommand: npm start
     envVars:
       - key: DATABASE_URL
