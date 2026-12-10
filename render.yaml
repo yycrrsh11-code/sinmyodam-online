@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: sinmyodam-online
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && bash scripts/fetch-foundation.sh
+    startCommand: npm start
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PUBLIC_ORIGIN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: NODE_ENV
+        value: production
