@@ -19,6 +19,7 @@ const replacements = [
 ];
 
 export function patchCharacterMotionStream(source, onMismatch = console.error) {
+  return source;
   const decoder = new StringDecoder('utf8');
   let pending = '';
   const replaced = new Map(replacements.map(([needle]) => [needle, 0]));
