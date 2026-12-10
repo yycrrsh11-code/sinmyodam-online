@@ -10,7 +10,6 @@
   const barEl = loading?.querySelector('.smd-entry-track i');
   const retryEl = loading?.querySelector('.smd-entry-retry');
   const reloadEl = loading?.querySelector('.smd-entry-reload');
-  const begin = performance.now();
   window.__smdStopInitialProgress?.();
   let percent = 0;
   let finished = false;
@@ -159,9 +158,10 @@
       setProgress(52,'캐릭터 데이터를 준비하는 중…');
       try{const presence=await fetchBounded('/api/world/presence',5000);if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}}catch(e){console.warn('Initial presence lookup failed; using local character state',e);}identity.name=currentState().character?.name||identity.name;setProgress(68,'캐릭터 준비 완료 · 연결 중…');
       const ok=await connectSocket();if(!ok){setProgress(88,'WebSocket 지연 · HTTP 로컬 동작으로 계속합니다.');}else setProgress(92,'월드 접속 완료 · 화면을 준비하는 중…');
+      const renderStarted=performance.now();
       setProgress(94,'게임 화면과 캐릭터를 그리는 중…');
       let visibleFrames=0,lastPaint=0;
-      const wait=()=>{const canvas=document.getElementById('game');let painted=false;try{const ctx=canvas?.getContext('2d',{willReadFrequently:true});if(canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&ctx){const x=Math.max(0,Math.min(canvas.width-1,Math.floor(canvas.width*.5))),y=Math.max(0,Math.min(canvas.height-1,Math.floor(canvas.height*.5)));const pixel=ctx.getImageData(x,y,1,1).data;painted=pixel[3]>0&&(pixel[0]+pixel[1]+pixel[2])>24}}catch{}const characterReady=!!identity.characterId&&!!window.__smdSelectedCharacter;if(painted&&characterReady){if(performance.now()-lastPaint>450){visibleFrames++;lastPaint=performance.now()}}else visibleFrames=0;if(visibleFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}if(!timedOut&&performance.now()-begin>15000)failNotice(!characterReady?'서버 캐릭터 확인이 끝나지 않았습니다. 재시도해 주세요.':'게임 화면 그리기가 시작되지 않았습니다. 모션 리소스 또는 본편 상태 API를 확인하고 재시도해 주세요.');requestAnimationFrame(wait)};wait();
+      const wait=()=>{const canvas=document.getElementById('game');let painted=false;try{const ctx=canvas?.getContext('2d',{willReadFrequently:true});if(canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&ctx&&canvas.width>0&&canvas.height>0){const x=Math.floor(canvas.width*.5),y=Math.floor(canvas.height*.5),left=Math.max(0,x-12),top=Math.max(0,y-12),width=Math.min(canvas.width-left,25),height=Math.min(canvas.height-top,25),pixels=ctx.getImageData(left,top,width,height).data;for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]>16&&pixels[i]+pixels[i+1]+pixels[i+2]>24){painted=true;break}}}}catch{}const characterReady=!!identity.characterId&&!!window.__smdSelectedCharacter;if(painted&&characterReady){if(performance.now()-lastPaint>450){visibleFrames++;lastPaint=performance.now()}}else visibleFrames=0;if(visibleFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}if(!timedOut&&performance.now()-renderStarted>60000){const detail=!canvas?'본편 게임 화면을 아직 불러오는 중입니다. 모바일 기기에서 첫 로딩은 시간이 더 걸릴 수 있습니다.':!characterReady?'서버 캐릭터 확인이 끝나지 않았습니다. 다시 로그인해 주세요.':'게임 화면을 아직 그리지 못했습니다. 재시도하거나 새로고침해 주세요.';failNotice(detail)}requestAnimationFrame(wait)};wait();
     }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?'서버 상태 확인 요청이 9초 안에 응답하지 않았습니다.':e.message==='status'?'서버 상태 API가 오류 응답을 반환했습니다.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':e.message==='session'?'로그인 세션을 확인하지 못했습니다. 다시 로그인해 주세요.':e.message==='character'?'캐릭터 선택 정보를 확인한 뒤 다시 입장하세요.':'서버 연결을 확인할 수 없습니다. 잠시 후 다시 시도하세요.';setProgress(Math.max(percent,12),detail);failNotice(`${detail} (현재 ${Math.max(percent,12)}%)`);}
     finally{booting=false;}
   }
