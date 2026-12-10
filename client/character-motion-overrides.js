@@ -38,6 +38,8 @@
           this.dataset.smdCell = '181';
           value = path;
         }
+      } else if (typeof value === 'string' && /^\/assets\/motions\/(male|female)\//.test(value)) {
+        this.dataset.smdCell = '181';
       }
       native.set.call(this, value);
     },

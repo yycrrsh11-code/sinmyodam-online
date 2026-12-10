@@ -98,8 +98,8 @@
     });
   }
   function sendMove(){ const now=performance.now(); if(!wsReady||!ws||ws.readyState!==1||now-lastMove<120)return; lastMove=now; const p=position(); const z=zone(); if(z!==identity.zoneId)identity.zoneId=z; ws.send(JSON.stringify({type:'move',playerId:identity.playerId,characterId:identity.characterId,zoneId:z,x:p.x,y:p.y,direction:p.direction})); }
-  const originalWorldRequest=window.worldRequest;
-  if(typeof originalWorldRequest==='function') window.worldRequest=(q)=>{const result=originalWorldRequest.call(window,q);if(q?.kind==='lifeMove')sendMove();return result;};
+  let worldRequestWrapped=false;
+  const worldRequestHook=setInterval(()=>{if(worldRequestWrapped||typeof window.worldRequest!=='function')return;const original=window.worldRequest;window.worldRequest=function(q){const result=original.call(this,q);if(q?.kind==='lifeMove')sendMove();return result};worldRequestWrapped=true;clearInterval(worldRequestHook)},100);
   setInterval(sendMove,120);
   // Reconnect only after initial entry; never let a background retry hold the loader.
 
