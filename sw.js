@@ -1,5 +1,5 @@
-// v7 refreshes restored ground textures and current V64 renderer code on installed mobile clients.
-const CACHE_NAME = 'sinmyodam-game-v7';
+// v8 clears cached depth-renderer code after restoring the original V64 presentation.
+const CACHE_NAME = 'sinmyodam-game-v8';
 const MOTION_CACHE = 'sinmyodam-character-motions-v2';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
