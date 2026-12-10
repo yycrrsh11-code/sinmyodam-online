@@ -1,5 +1,5 @@
-// v6 invalidates cached V64 renderer code so the live character-paint readiness hook reaches installed mobile clients.
-const CACHE_NAME = 'sinmyodam-game-v6';
+// v7 refreshes restored ground textures and current V64 renderer code on installed mobile clients.
+const CACHE_NAME = 'sinmyodam-game-v7';
 const MOTION_CACHE = 'sinmyodam-character-motions-v2';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
