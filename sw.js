@@ -1,7 +1,7 @@
 // v4 invalidates the pre-split game bundle cached by older mobile clients.
 // In particular, v3 may contain the 266 MB embedded-asset page and mask the
 // current server-backed loader after the server has already been updated.
-const CACHE_NAME = 'sinmyodam-game-v4';
+const CACHE_NAME = 'sinmyodam-game-v5';
 const MOTION_CACHE = 'sinmyodam-character-motions-v2';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
@@ -33,6 +33,20 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(isCharacterMotion ? MOTION_CACHE : CACHE_NAME);
     const key = new Request(isGame ? `${self.location.origin}/game` : isEnhancement ? `${self.location.origin}/game-enhancements.js` : request.url);
+    // The enhancement is small and contains loader/game fixes that change
+    // between deployments. Always try the live version first so an installed
+    // service worker cannot pin a stale 94% loader indefinitely.
+    if (isEnhancement) {
+      try {
+        const response = await fetch(request, { cache: 'no-store' });
+        if (response.ok) event.waitUntil(cache.put(key, response.clone()).catch(() => {}));
+        return response;
+      } catch (error) {
+        const fallback = await cache.match(key);
+        if (fallback) return fallback;
+        throw error;
+      }
+    }
     const cached = await cache.match(key);
     if (cached) return cached;
 
