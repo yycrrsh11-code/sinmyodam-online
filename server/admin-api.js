@@ -45,6 +45,22 @@ export async function adminApi(req, res, u, db) {
       const r = await db.query('SELECT c.id,c.name,c.gender,c.created_at,a.email,a.display_name,EXISTS(SELECT 1 FROM smd_sessions s WHERE s.selected_character=c.id AND s.expires_at>now()) AS online FROM smd_characters c JOIN smd_accounts a ON a.id=c.account_id WHERE ($1=\'\' OR c.name ILIKE $2 OR a.email ILIKE $2) ORDER BY c.created_at DESC LIMIT 200',[q,'%'+q+'%']);
       return json(res, 200, {success:true,items:r.rows});
     }
+    const userMatch = p.match(/^\/api\/admin\/users\/([0-9a-f-]{36})$/);
+    if (userMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const x = await readJson(req); const id = userMatch[1];
+      const until = x.bannedUntil ? new Date(x.bannedUntil) : null;
+      if (until && Number.isNaN(until.getTime())) return json(res, 400, {success:false,message:'정지 시간이 올바르지 않습니다.'});
+      const r = await db.query('UPDATE smd_accounts SET banned_until=$1 WHERE id=$2 RETURNING id,email,banned_until',[until,id]);
+      if (!r.rowCount) return json(res, 404, {success:false,message:'이용자를 찾을 수 없습니다.'});
+      await audit(db, actor.email, 'user.suspension', 'user', id, {bannedUntil:until}); return json(res, 200, {success:true,item:r.rows[0]});
+    }
+    const characterMatch = p.match(/^\/api\/admin\/characters\/([0-9a-f-]{36})$/);
+    if (characterMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const x = await readJson(req); const id = characterMatch[1];
+      const r = await db.query('UPDATE smd_characters SET name=COALESCE($1,name),gender=COALESCE($2,gender) WHERE id=$3 RETURNING id,name,gender',[x.name||null,x.gender||null,id]);
+      if (!r.rowCount) return json(res, 404, {success:false,message:'캐릭터를 찾을 수 없습니다.'});
+      await audit(db, actor.email, 'character.update', 'character', id, {fields:Object.keys(x)}); return json(res, 200, {success:true,item:r.rows[0]});
+    }
     if (req.method === 'GET' && p === '/api/admin/content') {
       const r = await db.query('SELECT * FROM smd_admin_content ORDER BY updated_at DESC LIMIT 200'); return json(res, 200, {success:true,items:r.rows});
     }
