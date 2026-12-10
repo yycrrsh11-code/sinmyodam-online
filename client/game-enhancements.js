@@ -15,6 +15,7 @@
   let finished = false;
   let timedOut = false;
   let needsLogin = false;
+  let needsReload = false;
   let activeStage = '서버 상태';
 
   const style = document.createElement('style');
@@ -48,7 +49,7 @@
     if (retryEl) retryEl.hidden = false;
     if (reloadEl) reloadEl.hidden = false;
   };
-  retryEl?.addEventListener('click', () => needsLogin ? location.assign('/') : boot());
+  retryEl?.addEventListener('click', () => needsLogin ? location.assign('/') : needsReload ? location.reload() : boot());
   reloadEl?.addEventListener('click', () => location.reload());
 
   const currentState = () => window.latestView125 || {};
@@ -144,12 +145,13 @@
     if(booting||finished)return;
     booting=true;
     timedOut=false;
-    needsLogin=false;
+    needsLogin=false;needsReload=false;
     if(retryEl){retryEl.hidden=true;retryEl.textContent='재시도';}
     if(reloadEl)reloadEl.hidden=true;
     window.__smdStopInitialProgress?.();
     setProgress(8,'서버 상태를 확인하는 중…');
     const fetchBounded=async(url,ms=35000)=>{let lastError;for(let attempt=0;attempt<2;attempt++){let slowTimer=setTimeout(()=>setProgress(percent,activeStage+' 응답을 기다리는 중…'),12000);try{const response=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(ms)});clearTimeout(slowTimer);if(response.status<500||attempt===1)return response;lastError=Error('HTTP '+response.status);}catch(e){clearTimeout(slowTimer);lastError=e;}if(attempt<1){setProgress(percent,activeStage+' 응답이 늦어져 다시 연결하는 중…');await new Promise(resolve=>setTimeout(resolve,800));}}throw lastError;};
+    const waitForDocument=()=>{if(document.readyState!=='loading')return Promise.resolve();return new Promise((resolve,reject)=>{let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(slow);clearTimeout(timeout);document.removeEventListener('DOMContentLoaded',finish);resolve()};const slow=setTimeout(()=>setProgress(percent,'본편 게임 화면을 읽는 중…'),12000);const timeout=setTimeout(()=>{if(done)return;done=true;clearTimeout(slow);document.removeEventListener('DOMContentLoaded',finish);reject(Error('v64-dom-timeout'))},60000);document.addEventListener('DOMContentLoaded',finish,{once:true})})};
     try{activeStage='서버 상태';const status=await fetchBounded('/api/status');if(!status.ok)throw Error('status');const info=await status.json();if(info.state!=='ready')throw Error('world');
       activeStage='로그인 세션';setProgress(18,'로그인 세션을 확인하는 중…');const session=await fetchBounded('/api/auth/session');if(!session.ok)throw Error('session-http-'+session.status);const sj=await session.json();const user=sj.user;if(!user){needsLogin=true;throw Error('unauthenticated')}if(!user.selectedCharacter)throw Error('unselected');identity.playerId=user.id;identity.characterId=user.selectedCharacter;
       activeStage='캐릭터 목록';setProgress(28,'선택한 캐릭터를 확인하는 중…');
@@ -158,7 +160,7 @@
       // from the supported account API instead of waiting forever for
       // latestView125.character, which only appears after /api/state succeeds.
       const characters=await fetchBounded('/api/characters');if(!characters.ok)throw Error('character');const roster=await characters.json();const selected=(roster.characters||[]).find(c=>String(c.id)===String(identity.characterId));if(!selected)throw Error('character');identity.name=selected.name||user.displayName||'모험가';window.__smdSelectedCharacter=selected;window.__smdPlayerCharacterPainted=false;
-      activeStage='본편 화면 요소';setProgress(38,'본편 화면 요소를 준비하는 중…');if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+      activeStage='본편 화면 요소';setProgress(38,'본편 화면 요소를 준비하는 중…');await waitForDocument();
       const genderButton=document.getElementById(selected.gender);if(genderButton&&!genderButton.hidden)genderButton.click();const title=document.querySelector('#top h1');if(title)title.textContent='신묘담 · '+identity.name;
       activeStage='캐릭터 데이터';setProgress(45,'캐릭터 데이터를 준비하는 중…');
       activeStage='월드 위치';try{const presence=await fetchBounded('/api/world/presence',15000);if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}}catch(e){console.warn('Initial presence lookup failed; using local character state',e);}identity.name=currentState().character?.name||identity.name;setProgress(62,'캐릭터 준비 완료 · 월드 연결 중…');
@@ -167,7 +169,7 @@
       setProgress(92,'게임 화면과 캐릭터를 그리는 중…');
       let visibleFrames=0,lastPaint=0;
       const wait=()=>{const canvas=document.getElementById('game');let painted=false;try{const ctx=canvas?.getContext('2d',{willReadFrequently:true});if(canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&ctx&&canvas.width>0&&canvas.height>0){const x=Math.floor(canvas.width*.5),y=Math.floor(canvas.height*.5),left=Math.max(0,x-12),top=Math.max(0,y-12),width=Math.min(canvas.width-left,25),height=Math.min(canvas.height-top,25),pixels=ctx.getImageData(left,top,width,height).data;for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]>16&&pixels[i]+pixels[i+1]+pixels[i+2]>24){painted=true;break}}}}catch{}const characterReady=!!identity.characterId&&!!window.__smdSelectedCharacter&&!!window.__smdPlayerCharacterPainted;if(painted&&characterReady){if(performance.now()-lastPaint>450){visibleFrames++;lastPaint=performance.now()}}else visibleFrames=0;if(visibleFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}if(!timedOut&&performance.now()-renderStarted>60000){const detail=!canvas?'본편 게임 화면을 아직 불러오는 중입니다. 모바일 기기에서 첫 로딩은 시간이 더 걸릴 수 있습니다.':!identity.characterId||!window.__smdSelectedCharacter?'서버 캐릭터 확인이 끝나지 않았습니다. 다시 로그인해 주세요.':!window.__smdPlayerCharacterPainted?'선택한 캐릭터 모션을 그리는 중입니다. 모션 리소스 응답을 확인해 주세요.':'게임 화면을 아직 그리지 못했습니다. 재시도하거나 새로고침해 주세요.';failNotice(detail)}requestAnimationFrame(wait)};wait();
-    }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?activeStage+' 응답이 늦어지고 있습니다. 연결을 다시 시도해 주세요.':e.message==='status'?'서버 상태 API가 오류 응답을 반환했습니다.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':e.message.startsWith('session-http-')?'로그인 세션 API가 HTTP '+e.message.slice(13)+' 오류를 반환했습니다. 재시도를 눌러 다시 확인해 주세요.':e.message==='unauthenticated'?'로그인 세션이 없습니다. 로그인 화면에서 다시 로그인해 주세요.':e.message==='unselected'?'로그인 세션에 선택한 캐릭터가 없습니다. 캐릭터를 선택한 뒤 입장해 주세요.':e.message==='character'?'캐릭터 목록을 확인하지 못했습니다. 재시도해 주세요.':'서버 연결이 지연되고 있습니다. 현재 단계: '+activeStage+'. 재시도해 주세요.';if(retryEl){retryEl.textContent=needsLogin?'로그인으로 이동':'다시 시도';}setProgress(Math.max(percent,12),detail);failNotice(detail+' (현재 '+Math.max(percent,12)+'%)');}
+    }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?activeStage+' 응답이 늦어지고 있습니다. 연결을 다시 시도해 주세요.':e.message==='status'?'서버 상태 API가 오류 응답을 반환했습니다.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':e.message==='v64-dom-timeout'?'본편 화면을 60초 안에 준비하지 못했습니다. 새로고침해 주세요.':e.message.startsWith('session-http-')?'로그인 세션 API가 HTTP '+e.message.slice(13)+' 오류를 반환했습니다. 재시도를 눌러 다시 확인해 주세요.':e.message==='unauthenticated'?'로그인 세션이 없습니다. 로그인 화면에서 다시 로그인해 주세요.':e.message==='unselected'?'로그인 세션에 선택한 캐릭터가 없습니다. 캐릭터를 선택한 뒤 입장해 주세요.':e.message==='character'?'캐릭터 목록을 확인하지 못했습니다. 재시도해 주세요.':'서버 연결이 지연되고 있습니다. 현재 단계: '+activeStage+'. 재시도해 주세요.';if(retryEl){needsReload=e.message==='v64-dom-timeout';retryEl.textContent=needsLogin?'로그인으로 이동':needsReload?'본편 새로고침':'다시 시도';}setProgress(Math.max(percent,12),detail);failNotice(detail+' (현재 '+Math.max(percent,12)+'%)');}
     finally{booting=false;}
   }
   boot();
