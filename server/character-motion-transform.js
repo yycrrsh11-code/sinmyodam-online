@@ -50,7 +50,7 @@ export function patchCharacterMotionStream(source, onMismatch = console.error) {
           replaced.set(needle, replaced.get(needle) + 1);
         }
         this.push(output);
-        pending = pending.slice(safe);
+        pending = pending.slice(Math.max(safe, cursor));
       }
       callback();
     },

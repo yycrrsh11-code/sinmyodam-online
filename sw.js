@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sinmyodam-game-v2';
+const CACHE_NAME = 'sinmyodam-game-v3';
 const MOTION_CACHE = 'sinmyodam-character-motions-v2';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
