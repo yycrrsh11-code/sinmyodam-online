@@ -1,5 +1,5 @@
 // v9 clears custom motion atlases and restores the bundled V64 character motions.
-const CACHE_NAME = 'sinmyodam-game-v11';
+const CACHE_NAME = 'sinmyodam-game-v12';
 const MOTION_CACHE = 'sinmyodam-character-motions-v4';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
