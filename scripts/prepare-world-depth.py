@@ -24,6 +24,9 @@ hooks = {
         b"let r=region(),t=now/1000",
     b"village:[0,0,'warm']": b"village:[.28,.32,'warm']",
     b"[0,0,'warm']:/^D": b"[.28,.32,'warm']:/^D",
+    b"ctx.restore();}\nwindow.motionAudit58=": b"ctx.restore();return true;}\nwindow.motionAudit58=",
+    b"drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true);g.restore();drawLifePresentation(g,s,performance.now())":
+        b"if(drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true))window.__smdPlayerCharacterPainted=true;g.restore();drawLifePresentation(g,s,performance.now())",
     b"ellipse(s.x,s.y,12*zoom,4*zoom,'#453d3260');if(loaded)":
         b"worldDepth.characterFoot(s,p.x,p.y);if(loaded)",
     b"ellipse(a.x,a.y,12*zoom,4*zoom,'#453d3260');if(loaded)":
