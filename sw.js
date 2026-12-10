@@ -1,4 +1,5 @@
 const CACHE_NAME = 'sinmyodam-game-v1';
+const MOTION_CACHE = 'sinmyodam-character-motions-v1';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
 self.addEventListener('install', event => {
@@ -20,11 +21,12 @@ self.addEventListener('fetch', event => {
 
   const isGame = request.mode === 'navigate' && url.pathname === '/game';
   const isEnhancement = url.pathname === '/game-enhancements.js';
-  if (!isGame && !isEnhancement) return;
+  const isCharacterMotion = url.pathname === '/character-motion-overrides.js' || /^\/assets\/motions\/(male|female)\/(idle|walk|attack|hit|death)\.webp$/.test(url.pathname);
+  if (!isGame && !isEnhancement && !isCharacterMotion) return;
 
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    const key = new Request(isGame ? `${self.location.origin}/game` : `${self.location.origin}/game-enhancements.js`);
+    const cache = await caches.open(isCharacterMotion ? MOTION_CACHE : CACHE_NAME);
+    const key = new Request(isGame ? `${self.location.origin}/game` : isEnhancement ? `${self.location.origin}/game-enhancements.js` : request.url);
     const cached = await cache.match(key);
     if (cached) return cached;
 

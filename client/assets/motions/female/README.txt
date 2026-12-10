@@ -1,0 +1,1 @@
+Generated from the female motion release. Weapon rows: hwandō, bell, bow, spear, fan, gourd. Direction columns: south, southeast, east, northeast, north, northwest, west, southwest. Packed atlas rows are weapon-major, then direction; frames remain in README phase order.
