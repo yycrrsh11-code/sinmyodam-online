@@ -1,4 +1,7 @@
-const CACHE_NAME = 'sinmyodam-game-v3';
+// v4 invalidates the pre-split game bundle cached by older mobile clients.
+// In particular, v3 may contain the 266 MB embedded-asset page and mask the
+// current server-backed loader after the server has already been updated.
+const CACHE_NAME = 'sinmyodam-game-v4';
 const MOTION_CACHE = 'sinmyodam-character-motions-v2';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 

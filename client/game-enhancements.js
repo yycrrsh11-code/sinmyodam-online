@@ -37,10 +37,13 @@
     if (stageEl && text) stageEl.textContent = text;
     window.__smdInitialProgress?.(percent,text);
   };
-  const failNotice = () => {
+  const failNotice = (message) => {
     if (finished || timedOut) return;
     timedOut = true;
-    if (stageEl) stageEl.textContent = '연결이 지연되고 있습니다. 잠시 후 다시 시도하세요.';
+    // Preserve the failed stage and its server response. Replacing it with a
+    // generic timeout made every failure look like the same frozen loader.
+    if (stageEl && message) stageEl.textContent = message;
+    else if (stageEl && !stageEl.textContent) stageEl.textContent = '연결이 지연되고 있습니다. 잠시 후 다시 시도하세요.';
     if (retryEl) retryEl.hidden = false;
     if (reloadEl) reloadEl.hidden = false;
   };
@@ -152,7 +155,7 @@
       setProgress(94,'게임 화면과 캐릭터를 그리는 중…');
       let visibleFrames=0,lastPaint=0;
       const wait=()=>{const canvas=document.getElementById('game');let painted=false;try{const ctx=canvas?.getContext('2d',{willReadFrequently:true});if(canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&ctx){const x=Math.max(0,Math.min(canvas.width-1,Math.floor(canvas.width*.5))),y=Math.max(0,Math.min(canvas.height-1,Math.floor(canvas.height*.5)));const pixel=ctx.getImageData(x,y,1,1).data;painted=pixel[3]>0&&(pixel[0]+pixel[1]+pixel[2])>24}}catch{}const state=currentState(),characterReady=!!(state.character?.id||state.character?.name);if(painted&&characterReady){if(performance.now()-lastPaint>450){visibleFrames++;lastPaint=performance.now()}}else visibleFrames=0;if(visibleFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}if(!timedOut&&performance.now()-begin>15000)failNotice();requestAnimationFrame(wait)};wait();
-    }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?'서버 응답이 지연되고 있습니다. 연결 상태를 확인하고 다시 시도하세요.':e.message==='character'?'캐릭터 선택 정보를 확인한 뒤 다시 입장하세요.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':'서버 연결을 확인할 수 없습니다. 잠시 후 다시 시도하세요.';setProgress(Math.max(percent,12),detail);failNotice();}
+    }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?'서버 상태 확인 요청이 9초 안에 응답하지 않았습니다.':e.message==='status'?'서버 상태 API가 오류 응답을 반환했습니다.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':e.message==='session'?'로그인 세션을 확인하지 못했습니다. 다시 로그인해 주세요.':e.message==='character'?'캐릭터 선택 정보를 확인한 뒤 다시 입장하세요.':'서버 연결을 확인할 수 없습니다. 잠시 후 다시 시도하세요.';setProgress(Math.max(percent,12),detail);failNotice(`${detail} (현재 ${Math.max(percent,12)}%)`);}
     finally{booting=false;}
   }
   setTimeout(()=>{if(!finished&&!timedOut)failNotice();},15000);
