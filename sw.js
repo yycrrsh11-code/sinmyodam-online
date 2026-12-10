@@ -1,5 +1,5 @@
-const CACHE_NAME = 'sinmyodam-game-v1';
-const MOTION_CACHE = 'sinmyodam-character-motions-v1';
+const CACHE_NAME = 'sinmyodam-game-v2';
+const MOTION_CACHE = 'sinmyodam-character-motions-v2';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
 self.addEventListener('install', event => {
@@ -9,7 +9,10 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    await Promise.all(names.filter(name => name.startsWith('sinmyodam-game-') && name !== CACHE_NAME).map(name => caches.delete(name)));
+    await Promise.all(names.filter(name =>
+      (name.startsWith('sinmyodam-game-') && name !== CACHE_NAME) ||
+      (name.startsWith('sinmyodam-character-motions-') && name !== MOTION_CACHE)
+    ).map(name => caches.delete(name)));
     await self.clients.claim();
   })());
 });
