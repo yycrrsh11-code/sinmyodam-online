@@ -1,7 +1,5 @@
-// v4 invalidates the pre-split game bundle cached by older mobile clients.
-// In particular, v3 may contain the 266 MB embedded-asset page and mask the
-// current server-backed loader after the server has already been updated.
-const CACHE_NAME = 'sinmyodam-game-v5';
+// v6 invalidates cached V64 renderer code so the live character-paint readiness hook reaches installed mobile clients.
+const CACHE_NAME = 'sinmyodam-game-v6';
 const MOTION_CACHE = 'sinmyodam-character-motions-v2';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
