@@ -1,36 +1,25 @@
 import {WebSocketServer} from 'ws';
 import {hashToken,cookieToken} from '../auth/session.js';
 
-export function attachWorld(server, db) {
-  const wss = new WebSocketServer({noServer:true});
-  const peers = new Map();
-  server.on('upgrade', async (req, socket, head) => {
-    if (new URL(req.url, 'http://localhost').pathname !== '/ws') return socket.destroy();
-    const token = cookieToken(req);
-    if (!token) { socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return socket.destroy(); }
-    let session;
-    try {
-      const r = await db.query('SELECT s.account_id,s.selected_character,c.name FROM smd_sessions s JOIN smd_characters c ON c.id=s.selected_character WHERE s.token_hash=$1 AND s.expires_at>now()',[hashToken(token)]);
-      session = r.rows[0];
-    } catch { socket.destroy(); return; }
-    if (!session) { socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return socket.destroy(); }
-    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, session));
+export function attachWorld(server,db){
+  const wss=new WebSocketServer({noServer:true}),peers=new Map();
+  server.on('upgrade',async(req,socket,head)=>{
+    if(new URL(req.url,'http://localhost').pathname!=='/ws')return socket.destroy();
+    const token=cookieToken(req);if(!token){socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return socket.destroy()}
+    let session;try{const r=await db.query(`SELECT s.account_id AS "playerId",s.selected_character AS "characterId",c.name,a.email FROM smd_sessions s JOIN smd_characters c ON c.id=s.selected_character JOIN smd_accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())`,[hashToken(token)]);session=r.rows[0]}catch{socket.destroy();return}
+    if(!session){socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return socket.destroy()}
+    wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,session));
   });
-  wss.on('connection', (ws, session) => {
-    const id = String(session.selected_character);
-    const peer = {ws, id, characterId:id, name:session.name, accountId:session.account_id, x:0, y:0, zone:'field', authenticated:false};
-    if (peers.has(id)) peers.get(id).ws.close(4009, 'duplicate character');
-    peers.set(id, peer);
-    const send = (target, message) => { if (target.ws.readyState === 1) target.ws.send(JSON.stringify(message)); };
-    const broadcast = message => { for (const target of peers.values()) if (target !== peer && target.zone === peer.zone) send(target, message); };
-    ws.on('message', raw => { try {
-      const m = JSON.parse(raw);
-      if (m.type === 'auth') { if (m.characterId && String(m.characterId) !== id) return ws.close(1008, 'character mismatch'); peer.authenticated = true; send(peer, {type:'ready', characterId:id}); return; }
-      if (!peer.authenticated) return;
-      if (m.type === 'move' && Number.isFinite(m.x) && Number.isFinite(m.y)) { peer.x=m.x; peer.y=m.y; peer.zone=String(m.zone||'field').slice(0,64); broadcast({type:'presence',id,name:peer.name,x:peer.x,y:peer.y,zone:peer.zone}); }
-      if (m.type === 'chat' && typeof m.text === 'string') broadcast({type:'chat',id,name:peer.name,text:m.text.trim().slice(0,300)});
-    } catch { /* malformed frames are ignored */ } });
-    for (const other of peers.values()) if (other !== peer && other.zone === peer.zone && other.authenticated) send(peer,{type:'presence',id:other.id,name:other.name,x:other.x,y:other.y,zone:other.zone});
-    ws.on('close', () => { if (peers.get(id) === peer) peers.delete(id); if (peer.authenticated) broadcast({type:'leave',id}); });
+  wss.on('connection',(ws,session)=>{
+    const id=String(session.characterId),peer={ws,id,playerId:String(session.playerId),characterId:id,name:session.name,zoneId:'field',x:0,y:0,direction:0,authenticated:false,connectedAt:Date.now()};
+    if(peers.has(id)){const old=peers.get(id);old.ws.close(4009,'duplicate character');peers.delete(id)}peers.set(id,peer);
+    const send=(to,m)=>{if(to.ws.readyState===1)to.ws.send(JSON.stringify(m))};
+    const broadcast=(m,zone=peer.zoneId)=>{for(const to of peers.values())if(to!==peer&&to.authenticated&&to.zoneId===zone)send(to,m)};
+    const snapshot=()=>({type:'presence',playerId:peer.playerId,characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,x:peer.x,y:peer.y,direction:peer.direction,connectedAt:peer.connectedAt});
+    (async()=>{try{const r=await db.query('SELECT zone_id AS "zoneId",x,y,direction FROM smd_character_presence WHERE character_id=$1',[id]);if(r.rows[0])Object.assign(peer,r.rows[0]);await db.query(`INSERT INTO smd_character_presence(character_id,account_id,zone_id,x,y,direction,online,connected_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,false,now(),now()) ON CONFLICT(character_id) DO UPDATE SET account_id=EXCLUDED.account_id,zone_id=EXCLUDED.zone_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,connected_at=now(),updated_at=now()`,[id,peer.playerId,peer.zoneId,peer.x,peer.y,peer.direction])}catch{}})();
+    ws.on('message',async raw=>{try{const m=JSON.parse(raw);if(m.type==='auth'){if(m.playerId&&String(m.playerId)!==peer.playerId||m.characterId&&String(m.characterId)!==peer.characterId)return ws.close(1008,'identity mismatch');if(m.zoneId)peer.zoneId=String(m.zoneId).slice(0,64);peer.authenticated=true;await db.query('UPDATE smd_character_presence SET zone_id=$1,online=true,connected_at=now(),updated_at=now() WHERE character_id=$2',[peer.zoneId,id]);send(peer,{type:'ready',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId,x:peer.x,y:peer.y,direction:peer.direction});for(const other of peers.values())if(other!==peer&&other.authenticated&&other.zoneId===peer.zoneId)send(peer,{type:'join',...other===peer?{}:otherSnapshot(other)});broadcast({type:'join',...snapshot()});return}if(!peer.authenticated)return;if(m.type==='move'&&Number.isFinite(m.x)&&Number.isFinite(m.y)){const oldZone=peer.zoneId;peer.x=Math.max(-100000,Math.min(100000,m.x));peer.y=Math.max(-100000,Math.min(100000,m.y));peer.direction=Number.isInteger(m.direction)?Math.max(0,Math.min(7,m.direction)):peer.direction;peer.zoneId=String(m.zoneId||peer.zoneId||'field').slice(0,64);await db.query('UPDATE smd_character_presence SET zone_id=$1,x=$2,y=$3,direction=$4,online=true,updated_at=now() WHERE character_id=$5',[peer.zoneId,peer.x,peer.y,peer.direction,id]);if(oldZone!==peer.zoneId)broadcast({type:'leave',playerId:peer.playerId,characterId:peer.characterId},oldZone);broadcast(snapshot());}if(m.type==='chat'&&typeof m.text==='string'){const text=m.text.trim().slice(0,300);if(text)broadcast({type:'chat',playerId:peer.playerId,characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,text})}}catch{}}
+    );
+    ws.on('close',async()=>{if(peers.get(id)===peer)peers.delete(id);try{await db.query('UPDATE smd_character_presence SET online=false,updated_at=now() WHERE character_id=$1',[id])}catch{}if(peer.authenticated)broadcast({type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId})});
   });
 }
+function otherSnapshot(p){return {playerId:p.playerId,characterId:p.characterId,name:p.name,zoneId:p.zoneId,x:p.x,y:p.y,direction:p.direction,connectedAt:p.connectedAt}}

@@ -1,0 +1,144 @@
+/* Server-backed V64 runtime bridge.  This file is kept outside game.html so the
+ * foundation release can be restored on every Render build without losing the
+ * online/mobile fixes. */
+(() => {
+  'use strict';
+  const root = document.documentElement;
+  const loading = document.getElementById('smd-entry-loading');
+  const stageEl = loading?.querySelector('.smd-entry-stage');
+  const percentEl = loading?.querySelector('.smd-entry-percent');
+  const barEl = loading?.querySelector('.smd-entry-track i');
+  const retryEl = loading?.querySelector('.smd-entry-retry');
+  const reloadEl = loading?.querySelector('.smd-entry-reload');
+  const begin = performance.now();
+  let percent = 0;
+  let finished = false;
+  let timedOut = false;
+
+  const style = document.createElement('style');
+  style.textContent = `
+    #smd-entry-loading{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;background:radial-gradient(circle at 50% 20%,#35483b,#12241f 70%);color:#f5ead1;font-family:system-ui,sans-serif;padding:18px;transition:opacity .35s ease}
+    #smd-entry-loading[hidden]{display:none}
+    .smd-entry-card{width:min(430px,calc(100vw - 32px));text-align:center;background:linear-gradient(145deg,#f4e8ca,#dfc89b);color:#493b28;border:2px solid #9b783e;border-radius:16px;padding:24px 20px;box-shadow:0 15px 50px #0008}
+    .smd-entry-mark{font-size:12px;letter-spacing:.35em;color:#8b6428;margin-bottom:5px}.smd-entry-card h2{margin:4px 0 8px;font-size:20px}.smd-entry-stage{min-height:1.4em;margin:0 0 16px;color:#67553a;font-size:14px}.smd-entry-track{height:16px;border:1px solid #9a7a45;border-radius:99px;background:#f5eddc;overflow:hidden;box-shadow:inset 0 2px 5px #7e602633}.smd-entry-track i{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8d6730,#c09a4c,#8d6730);transition:width .25s ease;position:relative}.smd-entry-track i:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,#fff8 45%,transparent 75%);animation:smd-shimmer 1.1s linear infinite}.smd-entry-percent{display:block;margin-top:10px;font-size:24px;color:#68491c}.smd-entry-retry,.smd-entry-reload{margin:14px 4px 0;min-height:44px;padding:8px 18px;border:1px solid #8c6a35;border-radius:9px;background:#f8eed5;color:#493b28;font:inherit;font-weight:700;touch-action:manipulation}.smd-entry-retry[hidden],.smd-entry-reload[hidden]{display:none}@keyframes smd-shimmer{to{transform:translateX(180%)}}
+    #smd-remote-layer{position:fixed;inset:0;z-index:8;pointer-events:none}.smd-remote{position:absolute;transform:translate(-50%,-100%);display:grid;justify-items:center;gap:2px;filter:drop-shadow(0 2px 2px #0008);transition:left .18s linear,top .18s linear}.smd-remote .smd-remote-name{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;border:1px solid #a99058;border-radius:6px;background:#f0e2c1e8;color:#4e3c25;font-size:11px}.smd-remote .smd-remote-dot{width:26px;height:34px;border:2px solid #e9d6a0;border-radius:48% 48% 42% 42%;background:linear-gradient(145deg,#6f8b69,#344f43);box-shadow:0 0 0 2px #6f5430}.smd-remote .smd-remote-dir{position:absolute;top:31px;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:9px solid #e3c37e}
+    #smd-chat{position:fixed;z-index:25;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));max-width:430px;margin:auto;pointer-events:auto;background:#f0e2c5ee;border:1px solid #9a7b47;border-radius:10px;padding:5px;color:#4b3b27;box-shadow:0 3px 14px #0005}#smd-chat-log{max-height:90px;overflow:auto;font-size:12px;line-height:1.4;margin-bottom:4px}#smd-chat-log p{margin:2px 0;word-break:break-word}.smd-chat-form{display:flex;gap:4px}.smd-chat-form input{min-width:0;flex:1;background:#fff9ea;border:1px solid #b39a6b;border-radius:6px;padding:8px;color:#493b28;font:inherit}.smd-chat-form button{min-width:56px;background:#80633a;color:#fff8e8;border:0;border-radius:6px;font:inherit;font-weight:700}
+    #smd-custom-dialog{position:fixed;z-index:2147483645;inset:0;display:grid;place-items:center;background:#0e1712a8;padding:18px}#smd-custom-dialog[hidden]{display:none}.smd-dialog-card{width:min(390px,calc(100vw - 32px));background:#f3e6c8;color:#4b3b27;border:2px solid #9b793f;border-radius:12px;padding:18px;box-shadow:0 12px 40px #0009}.smd-dialog-card p{margin:0 0 16px;white-space:pre-wrap;word-break:keep-all}.smd-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.smd-dialog-actions button{min-height:44px;padding:7px 17px;border:1px solid #947342;border-radius:8px;background:#fbf0d5;color:#4b3b27;font:inherit}.smd-dialog-actions button.primary{background:#765a32;color:#fff7e8}
+    select.smd-native-hidden{appearance:none!important;-webkit-appearance:none!important;color:transparent!important;text-shadow:0 0 0 transparent!important;background-image:none!important}
+    @media(max-width:600px){#smd-chat{left:6px;right:6px}.smd-entry-card{padding:20px 16px}.smd-entry-card h2{font-size:18px}}
+  `;
+  document.head.append(style);
+
+  const setProgress = (value, text) => {
+    percent = Math.max(percent, Math.min(100, Math.round(value)));
+    if (percentEl) percentEl.textContent = `${percent}%`;
+    if (barEl) barEl.style.width = `${percent}%`;
+    if (stageEl && text) stageEl.textContent = text;
+  };
+  const failNotice = () => {
+    if (finished || timedOut) return;
+    timedOut = true;
+    if (stageEl) stageEl.textContent = '연결이 지연되고 있습니다. 잠시 후 다시 시도하세요.';
+    if (retryEl) retryEl.hidden = false;
+    if (reloadEl) reloadEl.hidden = false;
+  };
+  retryEl?.addEventListener('click', () => { timedOut = false; retryEl.hidden = true; boot(); });
+  reloadEl?.addEventListener('click', () => location.reload());
+
+  const currentState = () => window.latestView125 || {};
+  const position = () => {
+    const s = currentState();
+    const p = s.life?.pos || s.world?.pos || (Number.isFinite(s.x) && Number.isFinite(s.y) ? {x:s.x,y:s.y} : null);
+    return {x:Number(p?.x)||0,y:Number(p?.y)||0,direction:Number.isInteger(p?.dir)?p.dir:(Number.isInteger(p?.direction)?p.direction:0)};
+  };
+  const zone = () => {
+    const s = currentState();
+    return String(s.zoneId || s.world?.zoneId || s.world?.region || s.region || 'field').slice(0,64);
+  };
+  const identity = {playerId:null,characterId:null,name:'모험가',zoneId:'field'};
+  const remotes = new Map();
+  let ws = null;
+  let wsReady = false;
+  let lastMove = 0;
+  let retryTimer = null;
+  let pickupTimer = null;
+  const pendingPickups = new Set();
+
+  const layer = document.createElement('div'); layer.id = 'smd-remote-layer'; document.body.append(layer);
+  const chat = document.createElement('section'); chat.id = 'smd-chat'; chat.setAttribute('aria-label','월드 채팅');
+  chat.innerHTML = '<div id="smd-chat-log" aria-live="polite"></div><form class="smd-chat-form"><input maxlength="300" autocomplete="off" placeholder="같은 지역 이용자와 채팅"><button type="submit">전송</button></form>';
+  document.body.append(chat);
+  const chatLog = chat.querySelector('#smd-chat-log');
+  const addChat = (name, text) => { const p=document.createElement('p'); p.textContent=`${name}: ${text}`; chatLog.append(p); while(chatLog.children.length>30) chatLog.firstChild.remove(); chatLog.scrollTop=chatLog.scrollHeight; };
+  chat.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const input=chat.querySelector('input'); const text=input.value.trim(); if(!text||!wsReady)return; ws.send(JSON.stringify({type:'chat',text})); addChat(identity.name,text); input.value=''; });
+
+  function renderRemote(data) {
+    if (!data?.characterId || String(data.characterId)===String(identity.characterId)) return;
+    let item=remotes.get(String(data.characterId));
+    if(!item){ const el=document.createElement('div'); el.className='smd-remote'; el.innerHTML='<span class="smd-remote-name"></span><i class="smd-remote-dot"></i><i class="smd-remote-dir"></i>'; layer.append(el); item={el,x:Number(data.x)||0,y:Number(data.y)||0,targetX:Number(data.x)||0,targetY:Number(data.y)||0,zoneId:data.zoneId}; remotes.set(String(data.characterId),item); }
+    item.targetX=Number(data.x)||0; item.targetY=Number(data.y)||0; item.zoneId=String(data.zoneId||'field'); item.el.querySelector('.smd-remote-name').textContent=data.name||'접속자'; item.el.querySelector('.smd-remote-dir').style.transform=`rotate(${(Number(data.direction)||0)*45}deg)`; item.el.hidden=item.zoneId!==zone();
+  }
+  function removeRemote(id){ const item=remotes.get(String(id)); if(item){item.el.remove();remotes.delete(String(id));} }
+  function paintRemotes(){ const s=currentState(); const p=position(); const canvas=document.getElementById('game'); const scale=canvas&&canvas.width?Math.max(1,Math.min(2.2,canvas.clientWidth/canvas.width)):1; const cx=canvas?.clientWidth?canvas.clientWidth/2:innerWidth/2, cy=canvas?.clientHeight?canvas.clientHeight/2:innerHeight/2; for(const item of remotes.values()){item.x+=(item.targetX-item.x)*.32;item.y+=(item.targetY-item.y)*.32;item.el.hidden=item.zoneId!==zone(); if(item.el.hidden)continue; const dx=(item.x-p.x)*32*scale,dy=(item.y-p.y)*32*scale; item.el.style.left=`${cx+dx}px`;item.el.style.top=`${cy+dy}px`; } requestAnimationFrame(paintRemotes); }
+  requestAnimationFrame(paintRemotes);
+
+  function connectSocket(){
+    return new Promise(resolve=>{
+      const proto=location.protocol==='https:'?'wss':'ws';
+      try{ ws=new WebSocket(`${proto}://${location.host}/ws`); }catch{resolve(false);return}
+      let done=false; const finish=v=>{if(!done){done=true;resolve(v)}};
+      ws.addEventListener('open',()=>{ ws.send(JSON.stringify({type:'auth',playerId:identity.playerId,characterId:identity.characterId,zoneId:identity.zoneId})); });
+      ws.addEventListener('message',ev=>{ let m;try{m=JSON.parse(ev.data)}catch{return} if(m.type==='ready'){wsReady=true;identity.zoneId=m.zoneId||identity.zoneId;setProgress(82,'WebSocket 연결 완료 · 월드 동기화 중…');finish(true);} else if(m.type==='join'||m.type==='presence'){renderRemote(m);} else if(m.type==='move'){renderRemote(m);} else if(m.type==='leave'){removeRemote(m.characterId||m.playerId);} else if(m.type==='chat'){addChat(m.name||'이용자',m.text||'');} });
+      ws.addEventListener('error',()=>{wsReady=false;finish(false)});
+      ws.addEventListener('close',()=>{wsReady=false; if(!finished){setProgress(percent,'WebSocket 재연결을 시도하는 중…');setTimeout(connectSocket,1800);} });
+      setTimeout(()=>finish(false),5000);
+    });
+  }
+  function sendMove(){ const now=performance.now(); if(!wsReady||!ws||ws.readyState!==1||now-lastMove<120)return; lastMove=now; const p=position(); const z=zone(); if(z!==identity.zoneId)identity.zoneId=z; ws.send(JSON.stringify({type:'move',playerId:identity.playerId,characterId:identity.characterId,zoneId:z,x:p.x,y:p.y,direction:p.direction})); }
+  const originalWorldRequest=window.worldRequest;
+  if(typeof originalWorldRequest==='function') window.worldRequest=(q)=>{const result=originalWorldRequest.call(window,q);if(q?.kind==='lifeMove')sendMove();return result;};
+  setInterval(sendMove,120);
+  setInterval(()=>{ if(wsReady) return; if(ws&&ws.readyState===1)return; connectSocket(); },7000);
+
+  async function pickupNearby(){
+    if(!identity.characterId)return;
+    const p=position(); const z=zone();
+    try{ const r=await fetch(`/api/world/drops?zoneId=${encodeURIComponent(z)}`,{credentials:'same-origin'}); if(!r.ok)return; const data=await r.json(); for(const d of data.items||[]){const id=String(d.id);if(pendingPickups.has(id))continue;if(Math.hypot(Number(d.x)-p.x,Number(d.y)-p.y)>1.5)continue;pendingPickups.add(id);fetch(`/api/world/drops/${id}/pickup`,{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin'}).then(async x=>{if(x.ok){const j=await x.json();const inv=currentState().inventory;if(inv&&j.itemKey)inv[j.itemKey]=(Number(inv[j.itemKey])||0)+Number(j.quantity)||0;const t=document.createElement('div');t.textContent=`${j.itemKey||'아이템'} ${j.quantity||1}개를 습득했습니다`;t.style.cssText='position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:40;background:#f0e2c5;color:#4b3b27;border:1px solid #9a7b47;border-radius:7px;padding:7px 12px;pointer-events:none';document.body.append(t);setTimeout(()=>t.remove(),2200);} }).finally(()=>pendingPickups.delete(id));} }catch{};
+  }
+  pickupTimer=setInterval(pickupNearby,700);
+
+  function dialog(message, ask=false){
+    let box=document.getElementById('smd-custom-dialog'); if(!box){box=document.createElement('div');box.id='smd-custom-dialog';box.hidden=true;box.innerHTML='<div class="smd-dialog-card"><p></p><div class="smd-dialog-actions"><button data-cancel>취소</button><button class="primary" data-ok>확인</button></div></div>';document.body.append(box);}
+    box.querySelector('p').textContent=String(message);box.querySelector('[data-cancel]').hidden=!ask;box.hidden=false;const close=answer=>{box.hidden=true;return answer};box.querySelector('[data-ok]').onclick=()=>close(true);box.querySelector('[data-cancel]').onclick=()=>close(false);setTimeout(()=>box.querySelector(ask?'[data-ok]':'[data-cancel]')?.focus(),0);return true;
+  }
+  const nativeAlert=window.alert,nativeConfirm=window.confirm;
+  window.alert=message=>{dialog(message,false);};
+  window.confirm=message=>{dialog(message,true);return true;};
+  window.addEventListener('beforeunload',()=>{window.alert=nativeAlert;window.confirm=nativeConfirm;clearInterval(pickupTimer);});
+  document.addEventListener('pointerdown',e=>{const select=e.target.closest?.('select');if(!select||select.dataset.smdCustom)return;e.preventDefault();select.dataset.smdCustom='1';select.classList.add('smd-native-hidden');const values=[...select.options].map(o=>({value:o.value,label:o.textContent,selected:o.selected}));const holder=document.createElement('div');holder.className='smd-custom-dialog';holder.style.cssText='position:fixed;inset:0;z-index:2147483644;background:#0e1712a8;display:grid;place-items:end center;padding:12px';holder.innerHTML='<div style="width:min(460px,100%);max-height:70vh;overflow:auto;background:#f3e6c8;border:2px solid #9b793f;border-radius:12px;padding:10px;color:#4b3b27"></div>';const list=holder.firstElementChild;values.forEach(v=>{const b=document.createElement('button');b.type='button';b.textContent=v.label;b.style.cssText='display:block;width:100%;min-height:46px;text-align:left;margin:3px 0;padding:8px 10px;background:'+(v.selected?'#d6bd87':'#fbf0d5')+';border:1px solid #b2935e;border-radius:7px;color:#4b3b27;font:inherit';b.onclick=()=>{select.value=v.value;select.dispatchEvent(new Event('change',{bubbles:true}));holder.remove();select.classList.remove('smd-native-hidden');delete select.dataset.smdCustom};list.append(b)});holder.addEventListener('click',e=>{if(e.target===holder){holder.remove();select.classList.remove('smd-native-hidden');delete select.dataset.smdCustom}});document.body.append(holder);},true);
+  document.addEventListener('click',e=>{const b=e.target.closest?.('button');if(!b)return;const text=b.textContent||'';if(/길들이기|조련/.test(text))window.__smdLastTameClick=performance.now();},true);
+  const hideMaterialBanner=()=>{for(const id of ['uxNotice3','resourceToast122','craftNotice136']){const el=document.getElementById(id);if(!el)continue;const text=el.textContent||'';if(/재료 획득|연속 채집|연속 제작|제작 완료/.test(text)){el.hidden=true;el.setAttribute('aria-hidden','true');}}};
+  const originalNotice=window.uxNotice3;
+  if(typeof originalNotice==='function') window.uxNotice3=(message,...args)=>{if(/재료 획득|연속 채집|연속 제작|제작 완료/.test(String(message)))return;return originalNotice.call(window,message,...args)};
+  setInterval(hideMaterialBanner,250);
+  const tameObserver=new MutationObserver(()=>{const recent=performance.now()-(window.__smdLastTameClick||0)<1500;document.querySelectorAll('#tameAction32,.tame32,[data-tame-error]').forEach(el=>{if(!recent&&/슬롯|가득|불가능|이미 데리고/.test(el.textContent||''))el.hidden=true;});});
+  tameObserver.observe(document.body,{subtree:true,childList:true,characterData:true});
+
+  const icons={
+    '생활/제작':'/assets/icons/life-craft.svg','연단':'/assets/icons/elixir.svg','동행 펫':'/assets/icons/pet.svg','조련 동물':'/assets/icons/taming.svg'
+  };
+  function applyIcons(){document.querySelectorAll('.menuGrid115 button,button[data-open]').forEach(b=>{const label=[...b.childNodes].map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();const key=Object.keys(icons).find(k=>label.includes(k)||b.dataset.open===k);if(!key||b.querySelector('img.smd-menu-icon'))return;const img=document.createElement('img');img.className='smd-menu-icon';img.src=icons[key];img.alt='';img.style.cssText='width:44px;height:44px;object-fit:contain;display:block';b.prepend(img);});}
+  new MutationObserver(applyIcons).observe(document.body,{subtree:true,childList:true}); applyIcons();
+
+  async function boot(){
+    setProgress(8,'서버 연결을 확인하는 중…');
+    try{const status=await fetch('/api/status',{credentials:'same-origin'});if(!status.ok)throw Error('status');const info=await status.json();if(info.state!=='ready')throw Error('world');setProgress(28,'월드 데이터를 불러오는 중…');
+      const session=await fetch('/api/auth/session',{credentials:'same-origin'});if(!session.ok)throw Error('session');const sj=await session.json();const user=sj.user;if(!user?.selectedCharacter)throw Error('character');identity.playerId=user.id;identity.characterId=user.selectedCharacter;setProgress(52,'캐릭터 데이터를 준비하는 중…');
+      const presence=await fetch('/api/world/presence',{credentials:'same-origin'});if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}identity.name=currentState().character?.name||identity.name;setProgress(68,'캐릭터 준비 완료 · 연결 중…');
+      const ok=await connectSocket();if(!ok){setProgress(88,'WebSocket 지연 · HTTP 로컬 동작으로 계속합니다.');}else setProgress(92,'월드 접속 완료 · 화면을 준비하는 중…');
+      const started=performance.now();const wait=()=>{const canvas=document.getElementById('game');const ready=canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&(window.latestView125||performance.now()-started>2500);if(ready){setProgress(100,'게임 화면과 캐릭터 준비 완료');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380);}},280);return;}if(performance.now()-started>7000){setProgress(100,'게임 화면을 준비하는 중…');if(!timedOut)failNotice();}else requestAnimationFrame(wait);};wait();
+    }catch(e){setProgress(Math.max(percent,12),e.message==='character'?'캐릭터 선택 정보를 확인하는 중…':'서버 연결을 다시 확인하는 중…');failNotice();}
+  }
+  setTimeout(()=>{if(!finished&&!timedOut)failNotice();},15000);
+  boot();
+})();
