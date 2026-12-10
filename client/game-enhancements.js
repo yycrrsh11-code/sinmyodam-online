@@ -34,6 +34,7 @@
     if (percentEl) percentEl.textContent = `${percent}%`;
     if (barEl) barEl.style.width = `${percent}%`;
     if (stageEl && text) stageEl.textContent = text;
+    window.__smdInitialProgress?.(percent,text);
   };
   const failNotice = () => {
     if (finished || timedOut) return;
@@ -136,7 +137,9 @@
       const session=await fetch('/api/auth/session',{credentials:'same-origin'});if(!session.ok)throw Error('session');const sj=await session.json();const user=sj.user;if(!user?.selectedCharacter)throw Error('character');identity.playerId=user.id;identity.characterId=user.selectedCharacter;setProgress(52,'캐릭터 데이터를 준비하는 중…');
       const presence=await fetch('/api/world/presence',{credentials:'same-origin'});if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}identity.name=currentState().character?.name||identity.name;setProgress(68,'캐릭터 준비 완료 · 연결 중…');
       const ok=await connectSocket();if(!ok){setProgress(88,'WebSocket 지연 · HTTP 로컬 동작으로 계속합니다.');}else setProgress(92,'월드 접속 완료 · 화면을 준비하는 중…');
-      const started=performance.now();const wait=()=>{const canvas=document.getElementById('game');const ready=canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&(window.latestView125||performance.now()-started>2500);if(ready){setProgress(100,'게임 화면과 캐릭터 준비 완료');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380);}},280);return;}if(performance.now()-started>7000){setProgress(100,'게임 화면을 준비하는 중…');if(!timedOut)failNotice();}else requestAnimationFrame(wait);};wait();
+      setProgress(94,'게임 화면과 캐릭터를 그리는 중…');
+      let visibleFrames=0,lastPaint=0;
+      const wait=()=>{const canvas=document.getElementById('game');let painted=false;try{const ctx=canvas?.getContext('2d',{willReadFrequently:true});if(canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&ctx){const x=Math.max(0,Math.min(canvas.width-1,Math.floor(canvas.width*.5))),y=Math.max(0,Math.min(canvas.height-1,Math.floor(canvas.height*.5)));const pixel=ctx.getImageData(x,y,1,1).data;painted=pixel[3]>0&&(pixel[0]+pixel[1]+pixel[2])>24}}catch{}const state=currentState(),characterReady=!!(state.character?.id||state.character?.name);if(painted&&characterReady){if(performance.now()-lastPaint>450){visibleFrames++;lastPaint=performance.now()}}else visibleFrames=0;if(visibleFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}if(!timedOut&&performance.now()-begin>15000)failNotice();requestAnimationFrame(wait)};wait();
     }catch(e){setProgress(Math.max(percent,12),e.message==='character'?'캐릭터 선택 정보를 확인하는 중…':'서버 연결을 다시 확인하는 중…');failNotice();}
   }
   setTimeout(()=>{if(!finished&&!timedOut)failNotice();},15000);
