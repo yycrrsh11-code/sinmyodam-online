@@ -1,6 +1,6 @@
-import {readFile} from 'node:fs/promises';
+import {readFile,readdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 export async function initializeWorld(db,root){
-  const sql=await readFile(resolve(root,'database/001.sql'),'utf8');
-  for(const statement of sql.split(';').map(x=>x.trim()).filter(Boolean)) await db.query(statement);
+  const files=(await readdir(resolve(root,'database'))).filter(x=>/^\d+.*\.sql$/.test(x)).sort();
+  for(const file of files){const sql=await readFile(resolve(root,'database',file),'utf8');for(const statement of sql.split(';').map(x=>x.trim()).filter(Boolean)) await db.query(statement)}
 }
