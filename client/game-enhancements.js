@@ -11,6 +11,7 @@
   const retryEl = loading?.querySelector('.smd-entry-retry');
   const reloadEl = loading?.querySelector('.smd-entry-reload');
   const begin = performance.now();
+  window.__smdStopInitialProgress?.();
   let percent = 0;
   let finished = false;
   let timedOut = false;
@@ -43,7 +44,7 @@
     if (retryEl) retryEl.hidden = false;
     if (reloadEl) reloadEl.hidden = false;
   };
-  retryEl?.addEventListener('click', () => { timedOut = false; retryEl.hidden = true; boot(); });
+  retryEl?.addEventListener('click', () => location.reload());
   reloadEl?.addEventListener('click', () => location.reload());
 
   const currentState = () => window.latestView125 || {};
@@ -63,6 +64,7 @@
   let lastMove = 0;
   let retryTimer = null;
   let pickupTimer = null;
+  let booting = false;
   const pendingPickups = new Set();
 
   const layer = document.createElement('div'); layer.id = 'smd-remote-layer'; document.body.append(layer);
@@ -91,15 +93,15 @@
       ws.addEventListener('open',()=>{ ws.send(JSON.stringify({type:'auth',playerId:identity.playerId,characterId:identity.characterId,zoneId:identity.zoneId})); });
       ws.addEventListener('message',ev=>{ let m;try{m=JSON.parse(ev.data)}catch{return} if(m.type==='ready'){wsReady=true;identity.zoneId=m.zoneId||identity.zoneId;setProgress(82,'WebSocket 연결 완료 · 월드 동기화 중…');finish(true);} else if(m.type==='join'||m.type==='presence'){renderRemote(m);} else if(m.type==='move'){renderRemote(m);} else if(m.type==='leave'){removeRemote(m.characterId||m.playerId);} else if(m.type==='chat'){addChat(m.name||'이용자',m.text||'');} });
       ws.addEventListener('error',()=>{wsReady=false;finish(false)});
-      ws.addEventListener('close',()=>{wsReady=false; if(!finished){setProgress(percent,'WebSocket 재연결을 시도하는 중…');setTimeout(connectSocket,1800);} });
-      setTimeout(()=>finish(false),5000);
+      ws.addEventListener('close',()=>{wsReady=false; if(finished&&identity.characterId)setTimeout(()=>{if(!wsReady)connectSocket()},1800); });
+      setTimeout(()=>{if(!done){try{ws.close()}catch{}finish(false)}},4500);
     });
   }
   function sendMove(){ const now=performance.now(); if(!wsReady||!ws||ws.readyState!==1||now-lastMove<120)return; lastMove=now; const p=position(); const z=zone(); if(z!==identity.zoneId)identity.zoneId=z; ws.send(JSON.stringify({type:'move',playerId:identity.playerId,characterId:identity.characterId,zoneId:z,x:p.x,y:p.y,direction:p.direction})); }
   const originalWorldRequest=window.worldRequest;
   if(typeof originalWorldRequest==='function') window.worldRequest=(q)=>{const result=originalWorldRequest.call(window,q);if(q?.kind==='lifeMove')sendMove();return result;};
   setInterval(sendMove,120);
-  setInterval(()=>{ if(wsReady) return; if(ws&&ws.readyState===1)return; connectSocket(); },7000);
+  // Reconnect only after initial entry; never let a background retry hold the loader.
 
   async function pickupNearby(){
     if(!identity.characterId)return;
@@ -135,15 +137,23 @@
   new MutationObserver(applyIcons).observe(document.body,{subtree:true,childList:true}); applyIcons();
 
   async function boot(){
+    if(booting||finished)return;
+    booting=true;
+    timedOut=false;
+    if(retryEl)retryEl.hidden=true;
+    if(reloadEl)reloadEl.hidden=true;
+    window.__smdStopInitialProgress?.();
     setProgress(8,'서버 연결을 확인하는 중…');
-    try{const status=await fetch('/api/status',{credentials:'same-origin'});if(!status.ok)throw Error('status');const info=await status.json();if(info.state!=='ready')throw Error('world');setProgress(28,'월드 데이터를 불러오는 중…');
-      const session=await fetch('/api/auth/session',{credentials:'same-origin'});if(!session.ok)throw Error('session');const sj=await session.json();const user=sj.user;if(!user?.selectedCharacter)throw Error('character');identity.playerId=user.id;identity.characterId=user.selectedCharacter;setProgress(52,'캐릭터 데이터를 준비하는 중…');
-      const presence=await fetch('/api/world/presence',{credentials:'same-origin'});if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}identity.name=currentState().character?.name||identity.name;setProgress(68,'캐릭터 준비 완료 · 연결 중…');
+    const fetchBounded=(url,ms=9000)=>fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(ms)});
+    try{const status=await fetchBounded('/api/status');if(!status.ok)throw Error('status');const info=await status.json();if(info.state!=='ready')throw Error('world');setProgress(28,'월드 데이터를 불러오는 중…');
+      const session=await fetchBounded('/api/auth/session');if(!session.ok)throw Error('session');const sj=await session.json();const user=sj.user;if(!user?.selectedCharacter)throw Error('character');identity.playerId=user.id;identity.characterId=user.selectedCharacter;setProgress(52,'캐릭터 데이터를 준비하는 중…');
+      try{const presence=await fetchBounded('/api/world/presence',5000);if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}}catch(e){console.warn('Initial presence lookup failed; using local character state',e);}identity.name=currentState().character?.name||identity.name;setProgress(68,'캐릭터 준비 완료 · 연결 중…');
       const ok=await connectSocket();if(!ok){setProgress(88,'WebSocket 지연 · HTTP 로컬 동작으로 계속합니다.');}else setProgress(92,'월드 접속 완료 · 화면을 준비하는 중…');
       setProgress(94,'게임 화면과 캐릭터를 그리는 중…');
       let visibleFrames=0,lastPaint=0;
       const wait=()=>{const canvas=document.getElementById('game');let painted=false;try{const ctx=canvas?.getContext('2d',{willReadFrequently:true});if(canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&ctx){const x=Math.max(0,Math.min(canvas.width-1,Math.floor(canvas.width*.5))),y=Math.max(0,Math.min(canvas.height-1,Math.floor(canvas.height*.5)));const pixel=ctx.getImageData(x,y,1,1).data;painted=pixel[3]>0&&(pixel[0]+pixel[1]+pixel[2])>24}}catch{}const state=currentState(),characterReady=!!(state.character?.id||state.character?.name);if(painted&&characterReady){if(performance.now()-lastPaint>450){visibleFrames++;lastPaint=performance.now()}}else visibleFrames=0;if(visibleFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}if(!timedOut&&performance.now()-begin>15000)failNotice();requestAnimationFrame(wait)};wait();
-    }catch(e){setProgress(Math.max(percent,12),e.message==='character'?'캐릭터 선택 정보를 확인하는 중…':'서버 연결을 다시 확인하는 중…');failNotice();}
+    }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?'서버 응답이 지연되고 있습니다. 연결 상태를 확인하고 다시 시도하세요.':e.message==='character'?'캐릭터 선택 정보를 확인한 뒤 다시 입장하세요.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':'서버 연결을 확인할 수 없습니다. 잠시 후 다시 시도하세요.';setProgress(Math.max(percent,12),detail);failNotice();}
+    finally{booting=false;}
   }
   setTimeout(()=>{if(!finished&&!timedOut)failNotice();},15000);
   boot();
