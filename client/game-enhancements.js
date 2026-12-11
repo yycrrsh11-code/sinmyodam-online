@@ -225,13 +225,19 @@
       // actual state and retry after an in-flight request completes.
       activeStage='월드 캐릭터 상태';setProgress(48,'캐릭터 상태와 사냥터를 동기화하는 중…');
       if(typeof window.worldRequest!=='function')throw Error('world-request');
-      const stateDeadline=Date.now()+20000;let nextStateRequest=0,lastStateError=null;
+      const stateDeadline=Date.now()+20000;let nextStateRequest=0,lastStateError=null,stateRequestCount=0;
+      const hasWorldState=()=>!!(window.localTest?.state&&window.latestView125?.derived&&window.latestView125?.world);
       while(Date.now()<stateDeadline){
-        if(window.localTest?.state&&window.latestView125?.derived&&window.latestView125?.world)break;
-        if(Date.now()>=nextStateRequest){nextStateRequest=Date.now()+750;try{const request=window.worldRequest();if(request&&typeof request.then==='function')request.catch(e=>{lastStateError=e;console.warn('Initial world state request failed; retrying',e)})}catch(e){lastStateError=e;console.warn('Initial world state request failed; retrying',e)}}
+        if(hasWorldState())break;
+        if(Date.now()>=nextStateRequest){nextStateRequest=Date.now()+750;stateRequestCount++;try{const request=window.worldRequest();if(request&&typeof request.then==='function')request.catch(e=>{lastStateError=e;console.warn('Initial world state request failed; retrying',e)})}catch(e){lastStateError=e;console.warn('Initial world state request failed; retrying',e)}}
         await new Promise(resolve=>setTimeout(resolve,250));
       }
-      if(!window.localTest?.state||!window.latestView125?.derived||!window.latestView125?.world){if(lastStateError)console.error('Initial world state unavailable',lastStateError);throw Error('game-state')}
+      if(!hasWorldState()){
+        const diagnostics={localState:!!window.localTest?.state,view:!!window.latestView125,derived:!!window.latestView125?.derived,world:!!window.latestView125?.world,requests:stateRequestCount,bootError:String(window.bootErrors?.at(-1)||''),requestError:String(lastStateError?.message||'')};
+        window.__smdEntryDiagnostics=diagnostics;
+        console.error('Initial world state diagnostics',diagnostics);
+        throw Error('game-state:'+JSON.stringify(diagnostics))
+      }
       const genderButton=document.getElementById(selected.gender);if(genderButton&&!genderButton.hidden)genderButton.click();const title=document.querySelector('#top h1');if(title)title.textContent='신묘담 · '+identity.name;
       activeStage='캐릭터 데이터';setProgress(45,'캐릭터 데이터를 준비하는 중…');
       activeStage='월드 위치';try{const presence=await fetchBounded('/api/world/presence',15000);if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}}catch(e){console.warn('Initial presence lookup failed; using local character state',e);}identity.name=currentState().character?.name||identity.name;setProgress(62,'캐릭터 준비 완료 · 월드 연결 중…');
