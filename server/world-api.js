@@ -1,7 +1,7 @@
 import {hashToken,cookieToken} from '../auth/session.js';
 
 const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))};
-const readJson=async req=>{let s='';for await(const c of req){s+=c;if(s.length>32768){const e=Error('요청 크기 초과');e.code=413;throw e}}try{return JSON.parse(s||'{}')}catch{const e=Error('JSON 오류');e.code=400;throw e}};
+const readJson=async(req,maxBytes=32768)=>{let s='';for await(const c of req){s+=c;if(s.length>maxBytes){const e=Error('요청 크기 초과');e.code=413;throw e}}try{return JSON.parse(s||'{}')}catch{const e=Error('JSON 오류');e.code=400;throw e}};
 const cookie=(req,name='smd_session')=>new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie||'')?.[1]||null;
 async function user(db,req){const t=cookie(req);if(!t)return null;const r=await db.query('SELECT s.account_id,s.selected_character,a.email FROM smd_sessions s JOIN smd_accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())',[hashToken(t)]);return r.rows[0]||null}
 const err=(message,code=400)=>Object.assign(Error(message),{code});
@@ -17,6 +17,19 @@ export async function worldApi(req,res,u,db){
     if(req.method==='POST'&&req.headers.origin&&req.headers.origin!==expected)return json(res,403,{success:false,error:'출처 검증 실패'});
     const me=await user(db,req);if(!me){json(res,401,{success:false,error:'로그인이 필요합니다.'});return true}
     const c=await character(db,me);
+    if(u.pathname==='/api/world/save'){
+      if(req.method==='GET'){
+        const r=await db.query('SELECT save_data AS save,save_version AS version,updated_at AS "updatedAt" FROM smd_character_saves WHERE character_id=$1',[c.id]);
+        return json(res,200,{success:true,save:r.rows[0]?.save??null,version:r.rows[0]?.version??null,updatedAt:r.rows[0]?.updatedAt??null});
+      }
+      if(req.method==='PUT'){
+        const x=await readJson(req,2*1024*1024),s=x.save;
+        if(!s||s.format!=='sinmyodam-local'||s.version!==1||!s.s||typeof s.s!=='object'||Array.isArray(s.s)||!s.s.character||typeof s.s.stats!=='object'||typeof s.s.skills!=='object'||typeof s.s.inventory!=='object'||typeof s.s.items!=='object'||!s.s.life?.pos||!Array.isArray(s.monsters)||s.monsters.length>500)throw err('캐릭터 저장 데이터 형식이 올바르지 않습니다.');
+        if(s.monsters.some(m=>!m||typeof m.id!=='string'||m.id.length>100||!Number.isFinite(Number(m.hp))||!Number.isFinite(Number(m.maxHP))||Number(m.maxHP)<1||Number(m.hp)<0||Number(m.hp)>Number(m.maxHP)))throw err('몬스터 저장 데이터가 올바르지 않습니다.');
+        const r=await db.query('INSERT INTO smd_character_saves(character_id,save_version,save_data,updated_at) VALUES($1,1,$2::jsonb,now()) ON CONFLICT(character_id) DO UPDATE SET save_version=1,save_data=EXCLUDED.save_data,updated_at=now() RETURNING updated_at AS "updatedAt"',[c.id,JSON.stringify(s)]);
+        return json(res,200,{success:true,updatedAt:r.rows[0]?.updatedAt??null});
+      }
+    }
     if(req.method==='GET'&&u.pathname==='/api/world/presence'){
       const r=await db.query('SELECT character_id AS "characterId",account_id AS "playerId",zone_id AS "zoneId",x,y,direction,online,updated_at AS "updatedAt" FROM smd_character_presence WHERE character_id=$1',[c.id]);return json(res,200,{success:true,presence:r.rows[0]||{characterId:c.id,playerId:c.account_id,zoneId:'field',x:0,y:0,direction:0,online:false}})
     }
