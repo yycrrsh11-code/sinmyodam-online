@@ -71,9 +71,8 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         result={success:true,requestId,targetId:row.id,zoneId:row.zoneId,monsterId:row.monsterId,damage:targetUpdates.find(v=>String(v.id)===String(row.id))?.damage||0,hp:entity?.hp,maxHp:entity?.maxHp,deathCount:entity?.deathCount,respawnAt:entity?.respawnAt,crit:calc.crit,hit:calc.hit,basicHit:calc.hit,basicCrit:calc.crit,basicDamage:baseDamage,procIds,spirit,targetUpdates};
         await tx.query('INSERT INTO smd_world_combat_requests(character_id,request_id,result) VALUES($1,$2,$3::jsonb)',[c.id,requestId,JSON.stringify(result)]);
         await tx.query('COMMIT');
-        entity={id:row.id,zoneId:row.zoneId,monsterId:row.monsterId,name:row.name,x:Number(row.x),y:Number(row.y),hp,maxHp,deathCount,respawnAt,paralyzedUntil:entityMap.get(String(row.id))?.paralyzedUntil||null};
       }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
-      if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);if(result.spirit)worldServer.publishCombatEvent?.(result.zoneId,{id:'fan_spirit',phase:'impact',at:Date.now(),target:{x:Number(row.x),y:Number(row.y)},count:result.spirit.count,perSpiritDamage:result.spirit.perSpiritDamage});return json(res,200,result);
+      try{if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);if(result.spirit&&entity)worldServer.publishCombatEvent?.(result.zoneId,{id:'fan_spirit',phase:'impact',at:Date.now(),target:{x:entity.x,y:entity.y},count:result.spirit.count,perSpiritDamage:result.spirit.perSpiritDamage})}catch(e){console.error('Committed combat broadcast failed',e)}return json(res,200,result);
     }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/revive'){
       if(!defs?.balance)throw err('전투 서버가 준비되지 않았습니다.',503);
@@ -121,5 +120,5 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     if(req.method==='POST'&&u.pathname==='/api/party/decline'){const x=await readJson(req);await db.query('UPDATE smd_world_party_invites SET accepted_at=now() WHERE id=$1 AND to_character_id=$2',[x.id,c.id]);return json(res,200,await partyState(db,c))}
     if(req.method==='POST'&&u.pathname==='/api/party/leave'){const p=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[c.id])).rows[0];if(p){await db.query('DELETE FROM smd_world_party_members WHERE character_id=$1',[c.id]);if((await db.query('SELECT count(*)::int AS n FROM smd_world_party_members WHERE party_id=$1',[p.party_id])).rows[0].n===0)await db.query('DELETE FROM smd_world_parties WHERE id=$1',[p.party_id])}return json(res,200,await partyState(db,c))}
     json(res,404,{success:false,error:'월드 API를 찾을 수 없습니다.'});return true;
-  }catch(e){const code=Number.isInteger(e.code)?e.code:500;if(u.pathname==='/api/world/save'||u.pathname==='/api/world/combat/basic'){if(code!==429)console.warn('World request rejected',req.method,u.pathname,code,code<500?e.message:(e.code||e.name))}json(res,code,{success:false,error:code<500?e.message:'월드 API 오류'});return true}
+  }catch(e){const code=Number.isInteger(e.code)?e.code:500;if(u.pathname==='/api/world/save'||u.pathname==='/api/world/combat/basic'){if(code!==429)console.warn('World request rejected',req.method,u.pathname,code,code<500?e.message:(e.stack||e.code||e.name))}json(res,code,{success:false,error:code<500?e.message:'월드 API 오류'});return true}
 }
