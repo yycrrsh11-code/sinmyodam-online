@@ -193,6 +193,26 @@
   document.head.append(iconStyle);
   const menuIconObserver=new MutationObserver(()=>{const img=document.querySelector('.menuGrid115 .menuArt115[src*="e97ea57ccf2055e5898befee9bb486bd291c103dcb83ac7b8e1ef32ad85c2af0"]');if(img&&img.getAttribute('src')?.includes('e97ea57ccf2055e5898befee9bb486bd291c103dcb83ac7b8e1ef32ad85c2af0'))img.src=window.uxIcons3.party63;});
   menuIconObserver.observe(document.documentElement,{subtree:true,childList:true});
+  // Small read-only gauge: only server-confirmed state, no speculative damage.
+  const chargeNames={test_sword:['blade','검기','#b34c45'],test_spear:['spear','창기','#b9914e'],test_bell:['bell','영력','#72b8d6']},chargeCache=new Map();
+  const chargeHud=document.createElement('div');
+  chargeHud.id='smdWeaponCharge';chargeHud.hidden=true;
+  chargeHud.style.cssText='position:fixed;z-index:12;pointer-events:none;box-sizing:border-box;width:104px;padding:3px 6px;border:1px solid #9b783e;border-radius:6px;background:#f5e7cfe8;color:#483b2a;font:10px system-ui,sans-serif;box-shadow:0 1px 5px #0003';
+  const chargeLabel=document.createElement('div'),chargeTrack=document.createElement('div'),chargeFill=document.createElement('div');
+  chargeTrack.style.cssText='height:5px;border-radius:4px;background:#8e79533b;overflow:hidden';
+  chargeFill.style.cssText='height:100%;width:0%;transition:width .15s linear;border-radius:4px';
+  chargeTrack.append(chargeFill);chargeHud.append(chargeLabel,chargeTrack);document.body.append(chargeHud);
+  let chargeLoaded=false,chargeLoading=false,serverClockOffset=0;
+  function cacheCharge(q){if(q&&['blade','spear','bell'].includes(q.group)){chargeCache.set(q.group,{charge:Math.max(0,Math.min(100,Number(q.charge)||0)),activeUntil:Number(q.activeUntil)||0,cooldownUntil:Number(q.cooldownUntil)||0})}}
+  async function loadCharges(){if(chargeLoading||chargeLoaded)return;chargeLoading=true;try{const r=await nativeFetch('/api/world/combat/weapon-charge',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)return;const j=await r.json();serverClockOffset=Number(j.serverNow)-Date.now();for(const q of j.charges||[])if(!chargeCache.has(q.group))cacheCharge(q);chargeLoaded=true}catch{}finally{chargeLoading=false}}
+  const paintCharge=()=>{const entry=chargeNames[window.localTest?.state?.weapon],anchor=document.getElementById('huntToggle'),rect=anchor?.getBoundingClientRect();if(!finished||!entry||!rect?.width||!rect.height){chargeHud.hidden=true;return}if(!chargeLoaded)loadCharges();const [group,label,color]=entry,q=chargeCache.get(group)||{charge:0},now=Date.now()+serverClockOffset,active=q.activeUntil>now,cooling=!active&&q.cooldownUntil>now;
+    chargeHud.hidden=false;chargeHud.style.left=Math.max(4,Math.min(innerWidth-108,rect.left+(rect.width-104)/2))+'px';chargeHud.style.top=Math.max(4,rect.top-31)+'px';chargeFill.style.background=color;
+    chargeLabel.textContent=active?label+' 강화 '+Math.ceil((q.activeUntil-now)/1000)+'초':cooling?label+' 대기 '+Math.ceil((q.cooldownUntil-now)/1000)+'초':label+' '+Math.floor(q.charge)+'%';
+    chargeFill.style.width=(active?Math.min(100,(q.activeUntil-now)/200):cooling?0:q.charge)+'%';
+  };
+  window.addEventListener('smd-weapon-charge',e=>{cacheCharge(e.detail);paintCharge()});
+  const chargeTimer=setInterval(paintCharge,250);
+  window.addEventListener('beforeunload',()=>clearInterval(chargeTimer),{once:true});
   const gourdTameGate=setInterval(()=>{const button=document.getElementById('tameAction32');if(!button)return;const state=window.localTest?.state;button.hidden=state?.weapon!=='test_gourd';},250);
   window.addEventListener('beforeunload',()=>{clearInterval(gourdTameGate);menuIconObserver.disconnect()},{once:true});
 

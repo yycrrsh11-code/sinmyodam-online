@@ -70,6 +70,17 @@ export function resolveChargedWeapon(group,charge,mastery,basicDamage,skillHits=
   return {group,charge:next,extraDamage:0,activation:null};
 }
 
+export function resolveBellCharge(previous,mastery,landed,skillHits=0,now=Date.now()){
+  const m=clamp(Number(mastery)||0,0,100)/100,charge=clamp(Number(previous?.charge)||0,0,100);
+  const activeUntil=Number(previous?.activeUntil)||0,cooldownUntil=Number(previous?.cooldownUntil)||0;
+  const active=now<activeUntil;
+  const bonus=active?.03+.04*m:0;
+  if(active||now<cooldownUntil||!landed)return {group:'bell',charge,activeUntil,cooldownUntil,bonus};
+  const next=Math.min(100,charge+5+4*m+clamp(Math.floor(Number(skillHits)||0),0,20)*(9+5*m));
+  if(next>=100)return {group:'bell',charge:0,activeUntil:now+20000,cooldownUntil:now+40000,bonus:.03+.04*m};
+  return {group:'bell',charge:next,activeUntil:0,cooldownUntil:0,bonus:0};
+}
+
 export function rollParalysis(mastery,rng=Math.random){
   const level=clamp(Number(mastery)||0,0,100),chance=.35*level/100;
   return {chance,paralyzed:rng()<chance};

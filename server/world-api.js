@@ -1,5 +1,5 @@
 import {hashToken,cookieToken} from '../auth/session.js';
-import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive,resolveChargedWeapon} from './combat-basic.js';
+import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive,resolveChargedWeapon,resolveBellCharge} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
 import {gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
@@ -90,14 +90,18 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
           }
         }
         const basicDamage=calc.hit?mitigateBasicDamage(calc.damage,Number(row.defense),defs.balance):0;
-        const baseDamage=passive?.id==='bow_weakness'?Math.round(basicDamage*passive.multiplier):basicDamage,damageMap=new Map([[String(row.id),baseDamage]]),entityMap=new Map([[String(row.id),{...row,hp,maxHp,deathCount}]]),procIds=[];let spirit=null,chargeResult=null,chargeSkillHits=0;
+        const baseDamage=passive?.id==='bow_weakness'?Math.round(basicDamage*passive.multiplier):basicDamage,damageMap=new Map([[String(row.id),baseDamage]]),entityMap=new Map([[String(row.id),{...row,hp,maxHp,deathCount}]]),procIds=[];let spirit=null,chargeResult=null,chargeSkillHits=0,bellState=null,bellBonus=0;
+        if(weapon.group==='bell'){
+          bellState=(await tx.query(`INSERT INTO smd_character_bell_charge(character_id) VALUES($1) ON CONFLICT(character_id) DO UPDATE SET charge=smd_character_bell_charge.charge RETURNING charge,active_until_ms AS "activeUntil",cooldown_until_ms AS "cooldownUntil"`,[c.id])).rows[0];
+          bellBonus=resolveBellCharge(bellState,saved.save_data.s?.skills?.[weapon.training],false,0,now).bonus;
+        }
         if(calc.hit){
           const savedData=saved.save_data,sv=savedData.s||{},active=new Set(sv.slots?.active||[]),learned=sv.learned||{},rules=defs.procRules||{};
           if(passive?.id==='fan_spirit'){const {count,multiplier,cooldownMs}=passive,perSpiritDamage=Math.max(1,Math.round(baseDamage*multiplier));damageMap.set(String(row.id),baseDamage+count*perSpiritDamage);spirit={count,perSpiritDamage,multiplier,cooldownMs}}
           for(const group of ['attack','support']){
             const candidates=(defs.catalog.skills||[]).filter(k=>{const p=rules[k.id],m=Number(learned[k.id]?.value);if(!p||p.trigger!=='basicHit'||p.group!==group||!active.has(k.id)||!learned[k.id]||sv.proc138?.enabled?.[k.id]===false||group==='attack'&&(k.effect!=='damage'||sv.pending)||group==='support'&&(k.effect!=='buff'||!k.effectKey||!Number.isFinite(Number(k.amount)))||!Number.isFinite(m)||m<0||m>100)return false;if(sv.cooldowns?.[k.id]>now)return false;if((k.weapons||[]).length&&!k.weapons.includes(weapon.group))return false;if(Object.entries(k.requiredTraining||{}).some(([n,v])=>(Number(sv.skills?.[n])||0)<v))return false;if(Object.entries(k.requiredStats||{}).some(([n,v])=>(Number(sv.stats?.[n])||0)<v))return false;if((k.prerequisites||[]).some(id=>!learned[id]))return false;if(k.effect==='buff'&&sv.effects?.[k.effectKey]?.until>now)return false;return true});
             const ids=candidates.map(k=>k.id),cooldowns=ids.length?(await tx.query('SELECT skill_id AS id,next_at AS "nextAt" FROM smd_character_skill_cooldowns WHERE character_id=$1 AND skill_id=ANY($2::text[])',[c.id,ids])).rows:[],cooldownMap=new Map(cooldowns.map(z=>[z.id,new Date(z.nextAt).getTime()]));
-            const ready=candidates.filter(k=>{const p=rules[k.id],m=Number(learned[k.id]?.value)||0,rate=Math.max(0,Math.min(.95,p.initial+(p.max-p.initial)*m/100)),probability=['rapid_arrows','focus','piercing_arrow','swift','meteor_arrows'].includes(k.id)?rate:1-Math.pow(1-rate,Math.max(.1,calc.intervalMs/1000));return (cooldownMap.get(k.id)||0)<=now&&Math.random()<probability});
+            const ready=candidates.filter(k=>{const p=rules[k.id],m=Number(learned[k.id]?.value)||0,rate=Math.max(0,Math.min(.95,p.initial+(p.max-p.initial)*m/100)),probability=['rapid_arrows','focus','piercing_arrow','swift','meteor_arrows'].includes(k.id)?rate:1-Math.pow(1-rate,Math.max(.1,calc.intervalMs/1000));return (cooldownMap.get(k.id)||0)<=now&&Math.random()<Math.min(.95,probability+bellBonus)});
             if(!ready.length)continue;const skill=ready[Math.floor(Math.random()*ready.length)],p=rules[skill.id];
             if(group==='attack'){
               let targets=[entityMap.get(String(row.id))];
@@ -126,6 +130,10 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
             }
           }
         }
+        if(bellState){
+          chargeResult=resolveBellCharge(bellState,saved.save_data.s?.skills?.[weapon.training],calc.hit,chargeSkillHits,now);
+          await tx.query('UPDATE smd_character_bell_charge SET charge=$2,active_until_ms=$3,cooldown_until_ms=$4 WHERE character_id=$1',[c.id,chargeResult.charge,chargeResult.activeUntil,chargeResult.cooldownUntil]);
+        }
         const targetUpdates=[];
         for(const [id,target] of entityMap){const previous=Number(target.hp),nextHp=Math.max(0,previous-(damageMap.get(id)||0));let nextDeathCount=Number(target.deathCount)||0,nextRespawnAt=null;if(nextHp===0&&previous>0){nextDeathCount++;nextRespawnAt=now+Math.max(5000,Math.min(120000,Number(target.respawnMs)||15000))}const update={id:target.id,zoneId:target.zoneId,monsterId:target.monsterId,name:target.name,x:Number(target.x),y:Number(target.y),hp:nextHp,maxHp:Number(target.maxHp)||Number(target.templateMaxHp)||previous,deathCount:nextDeathCount,respawnAt:nextRespawnAt,paralyzedUntil:target.paralyzedUntil||null,damage:previous-nextHp};targetUpdates.push(update);if(id===String(row.id))entity=update;else extraEntities.push(update)}
         result={success:true,requestId,targetId:row.id,zoneId:row.zoneId,monsterId:row.monsterId,damage:targetUpdates.find(v=>String(v.id)===String(row.id))?.damage||0,hp:entity?.hp,maxHp:entity?.maxHp,deathCount:entity?.deathCount,respawnAt:entity?.respawnAt,crit:calc.crit,hit:calc.hit,basicHit:calc.hit,basicCrit:calc.crit,basicDamage:baseDamage,procIds,spirit,weaponCharge:chargeResult,weakness:passive?.id==='bow_weakness'?{multiplier:passive.multiplier,cooldownMs:passive.cooldownMs}:null,targetUpdates};
@@ -133,6 +141,10 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         await tx.query('COMMIT');
       }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
       try{if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);if(result.spirit&&entity)worldServer.publishCombatEvent?.(result.zoneId,{id:'fan_spirit',phase:'impact',at:Date.now(),target:{x:entity.x,y:entity.y},count:result.spirit.count,perSpiritDamage:result.spirit.perSpiritDamage})}catch(e){console.error('Committed combat broadcast failed',e)}const elapsed=Date.now()-requestStarted;if(elapsed>=150)console.info('combat latency',JSON.stringify({totalMs:elapsed,authAndBodyMs:bodyReadAt-requestStarted,poolWaitMs:poolAt-bodyReadAt,transactionAndBroadcastMs:Date.now()-poolAt}));return json(res,200,result);
+    }
+    if(req.method==='GET'&&u.pathname==='/api/world/combat/weapon-charge'){
+      const rows=(await db.query(`SELECT weapon_group AS "group",charge,0::bigint AS "activeUntil",0::bigint AS "cooldownUntil" FROM smd_character_weapon_charge WHERE character_id=$1 UNION ALL SELECT 'bell',charge,active_until_ms,cooldown_until_ms FROM smd_character_bell_charge WHERE character_id=$1`,[c.id])).rows;
+      return json(res,200,{success:true,serverNow:Date.now(),charges:rows.map(r=>({group:r.group,charge:Number(r.charge),activeUntil:Number(r.activeUntil),cooldownUntil:Number(r.cooldownUntil)}))});
     }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/revive'){
       if(!defs?.balance)throw err('전투 서버가 준비되지 않았습니다.',503);
