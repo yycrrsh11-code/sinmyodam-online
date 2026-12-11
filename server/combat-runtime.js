@@ -8,6 +8,14 @@ export function derivePlayerMaxHp(save,defs){
   return Math.max(1,Math.min(100000000,Math.round(base*mult)));
 }
 
+export function deriveHpRegenPerSecond(save,defs){
+  const s=save?.s,f=defs?.balance?.formula;if(!s||!f)return 0;
+  const stats=s.stats||{},sources=['equipment','buff','lifeBonus','weaponBonus','passiveBonus'],bonus=k=>sources.reduce((n,key)=>n+(Number(s[key]?.[k])||0),0),base=Math.max(0,Number(f.regenBase)+(Number(stats.VIT)||0)*Number(f.regenWis)+bonus('VIT')*Number(f.regenWis));
+  const passive=base*Math.max(0,bonus('hpRegenPctV31'));
+  const combat=s.engaged?Math.max(0,(Number(f.regenBase)+(Number(stats.VIT)||0)*Number(f.regenWis))*(Number(s.combatBonus?.combatRegenV32)||0)):0;
+  return Math.max(0,Math.min(10000,passive+combat));
+}
+
 export function calculateMonsterHit(monster,save,defs,stance='none',rng=Math.random){
   const f=defs?.balance?.formula,c=defs?.balance?.caps;
   if(!f||!c||!Number.isFinite(Number(monster?.attack)))return{error:'combat'};

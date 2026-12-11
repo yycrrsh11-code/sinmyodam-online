@@ -16,7 +16,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,session));
   });
   wss.on('connection',(ws,session)=>{
-    const id=String(session.characterId),peer={ws,id,playerId:String(session.playerId),characterId:id,name:session.name,zoneId:'field',x:0,y:0,direction:0,authenticated:false,chatBannedUntil:session.chatBannedUntil,connectedAt:Date.now(),state:null,lastStateSave:0,combatWindow:0,combatCount:0,worldSnapshotSent:false,enemyCooldowns:new Map(),saveData:null,lastSaveReadAt:0};
+    const id=String(session.characterId),peer={ws,id,playerId:String(session.playerId),characterId:id,name:session.name,zoneId:'field',x:0,y:0,direction:0,authenticated:false,chatBannedUntil:session.chatBannedUntil,connectedAt:Date.now(),state:null,lastStateSave:0,combatWindow:0,combatCount:0,worldSnapshotSent:false,enemyCooldowns:new Map(),saveData:null,lastSaveReadAt:0,lastHpProcessAt:0};
     if(peers.has(id)){peers.get(id).ws.close(4009,'duplicate character');peers.delete(id)}peers.set(id,peer);
     const broadcast=(m,zone=peer.zoneId)=>zonePeers(zone,p=>send(p,m),peer.id);
     (async()=>{try{const r=await db.query('SELECT zone_id AS "zoneId",x,y,direction FROM smd_character_presence WHERE character_id=$1',[id]);if(r.rows[0])Object.assign(peer,r.rows[0]);const s=await db.query('SELECT hp,max_hp AS "maxHp",mp,max_mp AS "maxMp",combat_state AS "combatState",target_id AS "targetId" FROM smd_character_runtime WHERE character_id=$1',[id]);if(s.rows[0])peer.state={...s.rows[0],hp:Number(s.rows[0].hp),maxHp:Number(s.rows[0].maxHp),mp:Number(s.rows[0].mp),maxMp:Number(s.rows[0].maxMp)};await db.query(`INSERT INTO smd_character_presence(character_id,account_id,zone_id,x,y,direction,online,connected_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,false,now(),now()) ON CONFLICT(character_id) DO UPDATE SET account_id=EXCLUDED.account_id,zone_id=EXCLUDED.zone_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,connected_at=now(),updated_at=now()`,[id,peer.playerId,peer.zoneId,peer.x,peer.y,peer.direction])}catch{}})();
@@ -47,6 +47,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         const defs=getDefinitions(),derivedMaxHp=derivePlayerMaxHp(peer.saveData,defs);
         let maxHp=derivedMaxHp|| (peer.state?Math.max(1,Math.min(100000000,Number(peer.state.maxHp)||reportedMaxHp)):reportedMaxHp);
         let hp=peer.state?Math.min(maxHp,Math.max(0,Number(peer.state.hp)||0)):Math.min(maxHp,reportedHp);
+        if(peer.state&&peer.lastHpProcessAt){const elapsed=Math.max(0,Math.min(2,(now-peer.lastHpProcessAt)/1000));hp=Math.min(maxHp,hp+deriveHpRegenPerSecond(peer.saveData,defs)*elapsed)}peer.lastHpProcessAt=now;
         const mp=Math.max(0,Math.min(maxMp,Number(v.mp)||0)),combatState=['idle','combat','dead','moving'].includes(v.combatState)?v.combatState:'idle',targetId=typeof v.targetId==='string'?v.targetId.slice(0,100):null,stance=['dodge','block'].includes(v.stance)?v.stance:'none';
         let incoming=null;if(peer.state&&hp>0&&combatState==='combat'&&targetId&&defs?.balance){
           const mob=(await db.query(`SELECT e.entity_id AS id,e.x,e.y,t.attack,t.interval_ms AS "intervalMs",t.attack_range AS "attackRange",t.attack_type AS "attackType" FROM smd_world_entities e JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.entity_id=$2 AND e.hp>0`,[peer.zoneId,targetId])).rows[0];
@@ -77,10 +78,10 @@ export function attachWorld(server,db,getDefinitions=()=>null){
       }
       if(m.type==='partyHeal'&&typeof m.targetId==='string'&&Number.isFinite(Number(m.amount))){
         const target=peers.get(m.targetId),amount=Math.max(0,Math.min(10000000,Number(m.amount))),skillId=m.skillId==='divine_ring'?'divine_ring':'heal';
-        if(!amount||!target?.authenticated||!target.state||!peer.partyId||!await sameParty(id,target.id)||target.zoneId!==peer.zoneId)return;
+        const selfHeal=String(target?.id)===String(peer.id);if(!amount||!target?.authenticated||!target.state||(!selfHeal&&(!peer.partyId||!await sameParty(id,target.id)))||target.zoneId!==peer.zoneId)return;
         const apply=(p,value)=>{const previous=p.state.hp,hp=Math.min(p.state.maxHp,previous+Math.min(value,Math.max(1,p.state.maxHp*.5)));if(hp<=previous)return;p.state={...p.state,hp,updatedAt:Date.now()};send(p,{type:'partyHealApplied',skillId,sourceCharacterId:peer.id,sourceName:peer.name,targetCharacterId:p.id,amount:hp-previous,hp,maxHp:p.state.maxHp});zonePeers(p.zoneId,q=>send(q,{type:'playerState',playerId:p.playerId,characterId:p.id,name:p.name,zoneId:p.zoneId,x:p.x,y:p.y,direction:p.direction,state:p.state}),p.id)};
         if(skillId==='divine_ring'){
-          const group=[...peers.values()].filter(p=>p.authenticated&&p.partyId===peer.partyId&&p.zoneId===peer.zoneId&&p.state&&Math.hypot(p.x-peer.x,p.y-peer.y)<=4);
+          const group=peer.partyId?[...peers.values()].filter(p=>p.authenticated&&p.partyId===peer.partyId&&p.zoneId===peer.zoneId&&p.state&&Math.hypot(p.x-peer.x,p.y-peer.y)<=4):[peer];
           for(let n=0;n<4;n++)setTimeout(()=>{for(const p of group)apply(p,amount)},n*1000);
         }else apply(target,amount);
         return;
