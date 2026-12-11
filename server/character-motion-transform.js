@@ -72,3 +72,35 @@ export function patchCharacterMotionStream(source, onMismatch = console.error) {
     },
   }));
 }
+
+// The V64 game bundle has no lexical variable named "monsters".
+// Use the latest server-backed world snapshot for the optional environment tick.
+export function patchMonstersReferenceStream(source) {
+  const needle = "window.smdEnvironment?.applyToMonsters(monsters);";
+  const replacement = "window.smdEnvironment?.applyToMonsters(window.latestView125?.world?.monsters||[]);";
+  const decoder = new StringDecoder('utf8');
+  let pending = '';
+  return source.pipe(new Transform({
+    transform(chunk, encoding, callback) {
+      pending += decoder.write(chunk);
+      const safe = Math.max(0, pending.length - needle.length + 1);
+      let cursor = 0, out = '';
+      while (true) {
+        const at = pending.indexOf(needle, cursor);
+        if (at < 0 || at >= safe) break;
+        out += pending.slice(cursor, at) + replacement;
+        cursor = at + needle.length;
+      }
+      const end = Math.max(safe, cursor);
+      out += pending.slice(cursor, end);
+      this.push(out);
+      pending = pending.slice(end);
+      callback();
+    },
+    flush(callback) {
+      pending += decoder.end();
+      this.push(pending.split(needle).join(replacement));
+      callback();
+    }
+  }));
+}
