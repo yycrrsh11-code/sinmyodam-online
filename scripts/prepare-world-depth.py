@@ -48,6 +48,12 @@ function renderFX(){let k=cfg[active],p=tip(t)"""): u8(r"""windRibbon(pts,12,b*.
 
 function renderFX(){let k=cfg[active],p=tip(t)"""),
 
+
+    u8(r'''function loop(now){let dt=Math.min(.05,(now-last)/1000);last=now;'''): u8(r'''function loop(now){let dt=Math.min(.05,(now-last)/1000);last=now;window.smdEnvironment?.applyToMonsters(monsters);'''),
+    u8(r'''window.lifeField48?.drawReward49();window.fxPerf53.run("hud"'''): u8(r'''window.lifeField48?.drawReward49();window.smdEnvironment?.paintWorld(g,performance.now());window.fxPerf53.run("hud"'''),
+    u8(r'''let picked=gatherRollV3(node,s.skills[j.skill],rng),count=1;'''): u8(r'''let picked=gatherRollV3(node,s.skills[j.skill],rng),count=1;if((!window.smdEnvironment?.isNight()&&rng()<.10)||(window.smdEnvironment?.isRain()&&node.action==="fish"&&rng()<.10))count++;'''),
+    u8(r'''if(d.chance===1||Math.random()<d.chance)'''): u8(r'''if(d.chance===1||Math.random()<Math.min(1,d.chance*(window.smdEnvironment?.isNight()?1.10:1)))'''),
+
 }
 
 with source.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
