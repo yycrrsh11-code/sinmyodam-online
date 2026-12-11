@@ -87,8 +87,8 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         return json(res,200,{success:true,save:r.rows[0]?.save??null,version:r.rows[0]?.version??null,updatedAt:r.rows[0]?.updatedAt??null});
       }
       if(req.method==='PUT'){
-        const x=await readJson(req,2*1024*1024),s=x.save;
-        if(!s||s.format!=='sinmyodam-local'||s.version!==1||!s.s||typeof s.s!=='object'||Array.isArray(s.s)||!s.s.character||typeof s.s.stats!=='object'||typeof s.s.skills!=='object'||typeof s.s.inventory!=='object'||typeof s.s.items!=='object'||!s.s.life?.pos||!Array.isArray(s.monsters)||s.monsters.length>500)throw err('캐릭터 저장 데이터 형식이 올바르지 않습니다.');
+        const x=await readJson(req,8*1024*1024),s=x.save;const maxMonsters=Math.max(500,Math.min(10000,(defs?.spawns?.length||0)+256));
+        if(!s||s.format!=='sinmyodam-local'||s.version!==1||!s.s||typeof s.s!=='object'||Array.isArray(s.s)||!s.s.character||typeof s.s.stats!=='object'||typeof s.s.skills!=='object'||typeof s.s.inventory!=='object'||typeof s.s.items!=='object'||!s.s.life?.pos||!Array.isArray(s.monsters)||s.monsters.length>maxMonsters)throw err('캐릭터 저장 데이터 형식이 올바르지 않습니다.');
         if(s.monsters.some(m=>!m||typeof m.id!=='string'||m.id.length>100||!Number.isFinite(Number(m.hp))||!Number.isFinite(Number(m.maxHP))||Number(m.maxHP)<1||Number(m.hp)<0||Number(m.hp)>Number(m.maxHP)))throw err('몬스터 저장 데이터가 올바르지 않습니다.');
         const r=await db.query('INSERT INTO smd_character_saves(character_id,save_version,save_data,updated_at) VALUES($1,1,$2::jsonb,now()) ON CONFLICT(character_id) DO UPDATE SET save_version=1,save_data=EXCLUDED.save_data,updated_at=now() RETURNING updated_at AS "updatedAt"',[c.id,JSON.stringify(s)]);
         return json(res,200,{success:true,updatedAt:r.rows[0]?.updatedAt??null});
@@ -121,5 +121,5 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     if(req.method==='POST'&&u.pathname==='/api/party/decline'){const x=await readJson(req);await db.query('UPDATE smd_world_party_invites SET accepted_at=now() WHERE id=$1 AND to_character_id=$2',[x.id,c.id]);return json(res,200,await partyState(db,c))}
     if(req.method==='POST'&&u.pathname==='/api/party/leave'){const p=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[c.id])).rows[0];if(p){await db.query('DELETE FROM smd_world_party_members WHERE character_id=$1',[c.id]);if((await db.query('SELECT count(*)::int AS n FROM smd_world_party_members WHERE party_id=$1',[p.party_id])).rows[0].n===0)await db.query('DELETE FROM smd_world_parties WHERE id=$1',[p.party_id])}return json(res,200,await partyState(db,c))}
     json(res,404,{success:false,error:'월드 API를 찾을 수 없습니다.'});return true;
-  }catch(e){json(res,Number.isInteger(e.code)?e.code:500,{success:false,error:e.message||'월드 API 오류'});return true}
+  }catch(e){const code=Number.isInteger(e.code)?e.code:500;if(u.pathname==='/api/world/save'||u.pathname==='/api/world/combat/basic'){if(code!==429)console.warn('World request rejected',req.method,u.pathname,code,code<500?e.message:(e.code||e.name))}json(res,code,{success:false,error:code<500?e.message:'월드 API 오류'});return true}
 }
