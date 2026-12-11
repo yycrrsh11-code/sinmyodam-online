@@ -88,6 +88,47 @@
   function paintRemotes(){ const s=currentState(); const p=position(); const canvas=document.getElementById('game'); const scale=canvas&&canvas.width?Math.max(1,Math.min(2.2,canvas.clientWidth/canvas.width)):1; const cx=canvas?.clientWidth?canvas.clientWidth/2:innerWidth/2, cy=canvas?.clientHeight?canvas.clientHeight/2:innerHeight/2; for(const item of remotes.values()){item.x+=(item.targetX-item.x)*.32;item.y+=(item.targetY-item.y)*.32;item.el.hidden=item.zoneId!==zone(); if(item.el.hidden)continue; const dx=(item.x-p.x)*32*scale,dy=(item.y-p.y)*32*scale; item.el.style.left=`${cx+dx}px`;item.el.style.top=`${cy+dy}px`; } requestAnimationFrame(paintRemotes); }
   requestAnimationFrame(paintRemotes);
 
+  const environmentBadge=document.createElement('div');
+  environmentBadge.id='smd-environment-badge';
+  environmentBadge.style.cssText='position:fixed;z-index:9;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);padding:5px 10px;border:1px solid #b99a5c;border-radius:999px;background:#101916d9;color:#f1dfba;font:600 11px system-ui,sans-serif;letter-spacing:.04em;pointer-events:none;white-space:nowrap;box-shadow:0 2px 8px #0006';
+  document.body.append(environmentBadge);
+  const smdEnvironment=(()=>{
+    const cycleMs=60*60*1000,dayMs=40*60*1000,weatherMs=12*60*1000;
+    const weatherNames=['맑음','비','안개','바람','눈'],statBase=new WeakMap(),statPhase=new WeakMap();
+    const hash=text=>{let h=2166136261;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return h>>>0};
+    function state(){
+      const now=Date.now(),within=((now%cycleMs)+cycleMs)%cycleMs,night=within>=dayMs;
+      const s=currentState(),region=String(s.world?.yoki?.region?.id||s.world?.yoki?.regionId||s.world?.regionId||s.zoneId||'forest');
+      const bucket=Math.floor(now/weatherMs),roll=hash(region+':'+bucket)%100;
+      const weather=roll<48?0:roll<65?1:roll<82?2:roll<94?3:4;
+      const blend=night?Math.min(1,(within-dayMs)/(2*60*1000)):within<2*60*1000?1-within/(2*60*1000):0;
+      return{night,weather:weatherNames[weather],weatherIndex:weather,blend,region,bucket};
+    }
+    function applyToMonsters(list){
+      if(!Array.isArray(list))return;const night=state().night;
+      for(const m of list){if(!m||typeof m!=='object')continue;let base=statBase.get(m);if(!base){base={damage:Number(m.enemyDamage)||0,range:Number(m.enemyRange133)||1.5};statBase.set(m,base)}
+        if(statPhase.get(m)===night)continue;
+        m.enemyDamage=Math.max(0,Math.round(base.damage*(night?1.2:1)));
+        m.enemyRange133=base.range*(night?1.12:1);statPhase.set(m,night);
+      }
+    }
+    function paintWorld(ctx,now=performance.now()){
+      if(!ctx?.canvas)return;const st=state(),w=ctx.canvas.width,h=ctx.canvas.height;
+      environmentBadge.textContent=(st.night?'밤':'낮')+' · '+st.weather;
+      ctx.save();ctx.setTransform(1,0,0,1,0,0);
+      if(st.blend>.001){ctx.fillStyle='rgba(12,19,48,'+(0.30*st.blend)+')';ctx.fillRect(0,0,w,h);const glow=ctx.createRadialGradient(w*.53,h*.49,0,w*.53,h*.49,Math.min(w,h)*.52);glow.addColorStop(0,'rgba(56,70,111,'+(.16*st.blend)+')');glow.addColorStop(1,'rgba(15,21,48,0)');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h)}else{ctx.fillStyle='rgba(238,195,123,.035)';ctx.fillRect(0,0,w,h)}
+      const phase=now/1000;
+      if(st.weatherIndex===1){ctx.strokeStyle='rgba(201,220,219,.24)';ctx.lineWidth=Math.max(1,w/1000);for(let i=0;i<54;i++){let x=((i*7919%997)/997*w+phase*(55+i%7*8))%w,y=((i*3571%991)/991*h+phase*(125+i%9*14))%h;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-w*.006,y+h*.027);ctx.stroke()}}
+      else if(st.weatherIndex===2){let fog=ctx.createLinearGradient(0,h*.18,0,h);fog.addColorStop(0,'rgba(206,209,186,.02)');fog.addColorStop(.55,'rgba(207,213,194,.17)');fog.addColorStop(1,'rgba(207,213,194,.04)');ctx.fillStyle=fog;ctx.fillRect(0,0,w,h)}
+      else if(st.weatherIndex===3){ctx.strokeStyle='rgba(218,205,158,.28)';ctx.lineWidth=Math.max(1,w/1100);for(let i=0;i<18;i++){let x=((i*6827%991)/991*w+phase*(24+i%4*9))%w,y=((i*2713%983)/983*h+Math.sin(phase+i)*h*.015)%h;ctx.beginPath();ctx.ellipse(x,y, w*.009,h*.002,Math.sin(phase*.6+i)*.2,0,Math.PI*2);ctx.stroke()}}
+      else if(st.weatherIndex===4){ctx.fillStyle='rgba(245,240,224,.48)';for(let i=0;i<34;i++){let x=(i*4787%997)/997*w,y=((i*3181%983)/983*h+phase*(18+i%5*8))%h,r=Math.max(1,w*.0016);ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}}
+      ctx.restore();
+    }
+    return{state,isNight:()=>state().night,isRain:()=>state().weather==='비',applyToMonsters,paintWorld};
+  })();
+  window.smdEnvironment=smdEnvironment;
+
+
   function connectSocket(){
     return new Promise(resolve=>{
       const proto=location.protocol==='https:'?'wss':'ws';
