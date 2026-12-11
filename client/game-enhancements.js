@@ -228,7 +228,7 @@
       const stateDeadline=Date.now()+20000;let nextStateRequest=0,lastStateError=null;
       while(Date.now()<stateDeadline){
         if(window.localTest?.state&&window.latestView125?.derived&&window.latestView125?.world)break;
-        if(Date.now()>=nextStateRequest){nextStateRequest=Date.now()+750;try{await window.worldRequest()}catch(e){lastStateError=e;console.warn('Initial world state request failed; retrying',e)}}
+        if(Date.now()>=nextStateRequest){nextStateRequest=Date.now()+750;try{const request=window.worldRequest();if(request&&typeof request.then==='function')request.catch(e=>{lastStateError=e;console.warn('Initial world state request failed; retrying',e)})}catch(e){lastStateError=e;console.warn('Initial world state request failed; retrying',e)}}
         await new Promise(resolve=>setTimeout(resolve,250));
       }
       if(!window.localTest?.state||!window.latestView125?.derived||!window.latestView125?.world){if(lastStateError)console.error('Initial world state unavailable',lastStateError);throw Error('game-state')}
