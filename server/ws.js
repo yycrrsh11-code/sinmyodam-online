@@ -29,6 +29,7 @@ export function attachWorld(server,db){
         await db.query('UPDATE smd_character_presence SET zone_id=$1,online=true,connected_at=now(),updated_at=now() WHERE character_id=$2',[peer.zoneId,id]);
         send(peer,{type:'ready',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId,x:peer.x,y:peer.y,direction:peer.direction,state:peer.state});
         for(const other of peers.values())if(other!==peer&&other.authenticated&&other.zoneId===peer.zoneId)send(peer,{type:'join',...snapshot(other)});
+        if(!entities.has(peer.zoneId)){try{const r=await db.query('SELECT entity_id AS id,monster_id AS "monsterId",name,x,y,hp,max_hp AS "maxHp",death_count AS "deathCount",EXTRACT(EPOCH FROM respawn_at)*1000 AS "respawnAt" FROM smd_world_entities WHERE zone_id=$1 AND (hp>0 OR respawn_at>now())',[peer.zoneId]);const em=entityMap(peer.zoneId);for(const q of r.rows)em.set(String(q.id),{...q,x:Number(q.x),y:Number(q.y),hp:Number(q.hp),maxHp:Number(q.maxHp),deathCount:Number(q.deathCount)||0,respawnAt:Number(q.respawnAt)||0,region:peer.zoneId})}catch{}}
         send(peer,{type:'worldSnapshot',zoneId:peer.zoneId,entities:[...entityMap(peer.zoneId).values()]});
         broadcast({type:'join',...snapshot(peer)});return;
       }
@@ -39,6 +40,7 @@ export function attachWorld(server,db){
         if(oldZone!==peer.zoneId){zonePeers(oldZone,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:oldZone}),peer.id);for(const other of peers.values())if(other!==peer&&other.authenticated&&other.zoneId===peer.zoneId)send(peer,{type:'join',...snapshot(other)});send(peer,{type:'worldSnapshot',zoneId:peer.zoneId,entities:[...entityMap(peer.zoneId).values()]})}
         broadcast(snapshot(peer),peer.zoneId);return;
       }
+      if(m.type==='partySync'){peer.partyId=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[id])).rows[0]?.party_id||null;send(peer,{type:'partySynced',partyId:peer.partyId});return;}
       if(m.type==='state'&&m.state&&typeof m.state==='object'){
         const v=m.state,maxHp=Math.max(1,Math.min(100000000,Number(v.maxHp)||1)),maxMp=Math.max(0,Math.min(100000000,Number(v.maxMp)||0));
         const hp=Math.max(0,Math.min(maxHp,Number(v.hp)||0)),mp=Math.max(0,Math.min(maxMp,Number(v.mp)||0));
@@ -69,7 +71,7 @@ export function attachWorld(server,db){
       if(m.type==='partyHeal'&&typeof m.targetId==='string'&&Number.isFinite(Number(m.amount))){
         const target=peers.get(m.targetId),amount=Math.max(0,Math.min(10000000,Number(m.amount))),skillId=m.skillId==='divine_ring'?'divine_ring':'heal';
         if(!amount||!target?.authenticated||!target.state||!peer.partyId||!await sameParty(id,target.id)||target.zoneId!==peer.zoneId)return;
-        const apply=(p,value)=>{const previous=p.state.hp,hp=Math.min(p.state.maxHp,previous+Math.min(value,Math.max(1,p.state.maxHp*.5)));if(hp<=previous)return;p.state={...p.state,hp,updatedAt:Date.now()};send(p,{type:'partyHealApplied',skillId,sourceCharacterId:peer.id,sourceName:peer.name,amount:hp-previous,hp,maxHp:p.state.maxHp});zonePeers(p.zoneId,q=>send(q,{type:'playerState',playerId:p.playerId,characterId:p.id,name:p.name,zoneId:p.zoneId,x:p.x,y:p.y,direction:p.direction,state:p.state}),p.id)};
+        const apply=(p,value)=>{const previous=p.state.hp,hp=Math.min(p.state.maxHp,previous+Math.min(value,Math.max(1,p.state.maxHp*.5)));if(hp<=previous)return;p.state={...p.state,hp,updatedAt:Date.now()};send(p,{type:'partyHealApplied',skillId,sourceCharacterId:peer.id,sourceName:peer.name,targetCharacterId:p.id,amount:hp-previous,hp,maxHp:p.state.maxHp});zonePeers(p.zoneId,q=>send(q,{type:'playerState',playerId:p.playerId,characterId:p.id,name:p.name,zoneId:p.zoneId,x:p.x,y:p.y,direction:p.direction,state:p.state}),p.id)};
         if(skillId==='divine_ring'){
           const group=[...peers.values()].filter(p=>p.authenticated&&p.partyId===peer.partyId&&p.zoneId===peer.zoneId&&p.state&&Math.hypot(p.x-peer.x,p.y-peer.y)<=4);
           for(let n=0;n<4;n++)setTimeout(()=>{for(const p of group)apply(p,amount)},n*1000);
