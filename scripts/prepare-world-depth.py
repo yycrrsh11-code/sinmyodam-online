@@ -26,12 +26,14 @@ hooks = {
 
 
 
+
     u8(r'''"id":"whirlwind","name":"회오리"'''): u8(r'''"id":"whirlwind","name":"축사경"'''),
     u8(r'''"coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":3'''): u8(r'''"coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":4'''),
     u8(r'''"maxTargets":6,"perHitCoefficient":1.0999999999999999,"individualMastery":true,"elements":["바람"]}'''): u8(r'''"maxTargets":6,"perHitCoefficient":0.825,"individualMastery":true,"elements":["바람"]}'''),
-    u8(r'''"whirlwind":{"name":"회오리","path":"assets/skill-icons/whirlwind.png"'''): u8(r'''"whirlwind":{"name":"축사경","path":"assets/skill-icons/whirlwind.png"'''),
-    u8(r'''"manual_whirlwind":{"name":"회오리 기술서"'''): u8(r'''"manual_whirlwind":{"name":"축사경 기술서"'''),
-    u8(r'''"whirlwind":"회오리를 일으켜 주변 적들을 공격합니다."'''): u8(r'''"whirlwind":"축사경의 봉인진으로 주변 적들을 네 차례 타격합니다."'''),
+    u8(r'''"whirlwind": {"name": "회오리", "path": "assets/skill-icons/whirlwind.png"'''): u8(r'''"whirlwind": {"name": "축사경", "path": "assets/skill-icons/whirlwind.png"'''),
+    u8(r'''"manual_whirlwind":{"name":"회오리 기술서","icon":"assets/manual-icons/whirlwind.webp","category":"manual"'''): u8(r'''"manual_whirlwind":{"name":"축사경 기술서","icon":"assets/manual-icons/whirlwind.webp","category":"manual"'''),
+    u8(r'''"manual_whirlwind":{"name":"회오리 기술서","grade":"영웅"'''): u8(r'''"manual_whirlwind":{"name":"축사경 기술서","grade":"영웅"'''),
+    u8(r'''"whirlwind": "회오리를 일으켜 주변 적들을 공격합니다."'''): u8(r'''"whirlwind": "축사경의 봉인진으로 주변 적들을 네 차례 타격합니다."'''),
     u8(r'''"whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"회오리"}'''): u8(r'''"whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"축사경"}'''),
     u8(r"""vortex:{name:'회오리',duration:2240,release:520,hit:1000,preview:1040,shots:[{hit:1000}],color:'#b8e9df',ink:'#50716b'}"""): u8(r"""vortex:{name:'축사경',duration:3100,release:520,hit:680,preview:1760,shots:[{hit:680},{hit:1120},{hit:1560},{hit:2000}],color:'#b8e9df',ink:'#50716b'}"""),
     u8(r'''"whirlwind":[680,1120,1560]'''): u8(r'''"whirlwind":[680,1120,1560,2000]'''),
