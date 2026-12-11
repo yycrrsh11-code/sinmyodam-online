@@ -22,7 +22,7 @@ hooks = {
     b"if(h.ground.complete&&h.ground.naturalWidth)": b"if((h.ground.complete&&h.ground.naturalWidth)||h.ground.width)",
     b"ctx.restore();}\nwindow.motionAudit58=": b"ctx.restore();return true;}\nwindow.motionAudit58=",
     b"drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true);g.restore();drawLifePresentation(g,s,performance.now())":
-        b"if(drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true))window.__smdPlayerCharacterPainted=true;g.restore();drawLifePresentation(g,s,performance.now())",
+        b"if(drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true)){window.__smdPlayerCharacterPainted=true;window.__smdWorldPaintAt=performance.now()}g.restore();drawLifePresentation(g,s,performance.now())",
 
 
 
@@ -72,8 +72,8 @@ function renderFX(){let k=cfg[active],p=tip(t)"""): u8(r"""windRibbon(pts,12,b*.
 function renderFX(){let k=cfg[active],p=tip(t)"""),
 
 
-    u8(r'''function loop(now){let dt=Math.min(.05,(now-last)/1000);last=now;'''): u8(r'''function loop(now){let dt=Math.min(.05,(now-last)/1000);last=now;window.smdSpellFxFrame=window.smdSpellVfx?.update(dt*1000)||null;window.smdEnvironment?.applyToMonsters(monsters);'''),
-    u8(r'''window.lifeField48?.drawReward49();window.fxPerf53.run("hud"'''): u8(r'''window.lifeField48?.drawReward49();window.smdEnvironment?.paintWorld(g,performance.now());if(window.smdSpellVfx){g.save();let fx=window.smdSpellFxFrame;if(fx)g.translate(fx.cameraOffset.x,fx.cameraOffset.y);window.smdSpellVfx.draw(g);g.restore()}window.fxPerf53.run("hud"'''),
+    u8(r'''function loop(now){let dt=Math.min(.05,(now-last)/1000);last=now;'''): u8(r'''function loop(now){let dt=Math.min(.05,(now-last)/1000);last=now;try{window.smdSpellFxFrame=window.smdSpellVfx?.update(dt*1000)||null;window.smdEnvironment?.applyToMonsters(window.latestView125?.world?.monsters||[]);}catch(e){window.__smdOptionalFxError=String(e.message||e);}'''),
+    u8(r'''window.lifeField48?.drawReward49();window.fxPerf53.run("hud"'''): u8(r'''window.lifeField48?.drawReward49();g.save();try{window.smdEnvironment?.paintWorld(g,performance.now());if(window.smdSpellVfx){let fx=window.smdSpellFxFrame;if(fx?.cameraOffset)g.translate(fx.cameraOffset.x,fx.cameraOffset.y);window.smdSpellVfx.draw(g)}}catch(e){window.__smdOptionalFxError=String(e.message||e)}finally{g.restore()}window.fxPerf53.run("hud"'''),
     u8(r'''worldSelected=j.world.target||null;}'''): u8(r'''worldSelected=j.world.target||null;if(q?.kind==='use'&&j.message==='기술 발동'){let spell={fire_talisman:'taeul',lightning:'gangwi',thunder_seal:'hangma',toegwiju:'toegwiju'}[q.key];if(spell){let mob=monsters.find(m=>m.id===worldSelected),origin=screen(p.x,p.y),target=mob?screen(mob.wx,mob.wy):origin;window.smdSpellVfx?.cast(spell,{origin,target,dmg:Number(j.damage||0),hangmaDmg:Number(mob?.hangmaDot?.amount||0),paralyzed:!!mob&&(mob.paralyzeUntil||0)>performance.now()});}}}'''),
     u8(r'''let picked=gatherRollV3(node,s.skills[j.skill],rng),count=1;'''): u8(r'''let picked=gatherRollV3(node,s.skills[j.skill],rng),count=1;if((!window.smdEnvironment?.isNight()&&rng()<.10)||(window.smdEnvironment?.isRain()&&node.action==="fish"&&rng()<.10))count++;'''),
     u8(r'''if(d.chance===1||Math.random()<d.chance)'''): u8(r'''if(d.chance===1||Math.random()<Math.min(1,d.chance*(window.smdEnvironment?.isNight()?1.10:1)))'''),

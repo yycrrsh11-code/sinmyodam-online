@@ -5,7 +5,7 @@
   'use strict';
   const root = document.documentElement;
   // Capture the browser fetch before the legacy V64 page scripts initialize; some old game helpers replace window.fetch with a JSON-only wrapper that has no Response.status/ok fields.
-  const nativeFetch = window.fetch.bind(window);
+  const nativeFetch = window.__smdNativeFetch || window.fetch.bind(window);
   window.__smdNativeFetch = nativeFetch;
   if(window.ShinmyodamVFX&&!window.smdSpellVfx){try{window.smdSpellVfx=window.ShinmyodamVFX.create({soundEnabled:true});}catch(e){console.warn('Spell VFX unavailable',e)}}
   const loading = document.getElementById('smd-entry-loading');
@@ -248,12 +248,12 @@
       let readyFrames=0,lastReady=0;
             const wait=()=>{
               const canvas=document.getElementById('game');
-              const surfaceReady=!!canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&canvas.width>0&&canvas.height>0;
+              const surfaceReady=!!canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&canvas.width>0&&canvas.height>0&&Number(window.__smdWorldPaintAt)>0&&performance.now()-Number(window.__smdWorldPaintAt)<5000;
               const characterReady=!!identity.characterId&&!!window.__smdSelectedCharacter&&!!window.localTest?.state&&!!window.latestView125?.derived&&!!window.latestView125?.world;
               const now=performance.now();
               if(surfaceReady&&characterReady){if(now-lastReady>450){readyFrames++;lastReady=now}}else readyFrames=0;
               if(readyFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}
-              if(!timedOut&&now-renderStarted>60000){const detail=!canvas?'본편 게임 화면을 아직 불러오는 중입니다. 모바일 기기에서 첫 로딩은 시간이 더 걸릴 수 있습니다.':!identity.characterId||!window.__smdSelectedCharacter?'서버 캐릭터 확인이 끝나지 않았습니다. 다시 로그인해 주세요.':!window.localTest?.state||!window.latestView125?.derived||!window.latestView125?.world?'서버 캐릭터와 월드 상태를 준비하지 못했습니다. 다시 시도해 주세요.':'게임 화면 크기를 확인하지 못했습니다. 재시도하거나 새로고침해 주세요.';failNotice(detail)}
+              if(!timedOut&&now-renderStarted>60000){const detail=!canvas?'본편 게임 화면을 아직 불러오는 중입니다. 모바일 기기에서 첫 로딩은 시간이 더 걸릴 수 있습니다.':!identity.characterId||!window.__smdSelectedCharacter?'서버 캐릭터 확인이 끝나지 않았습니다. 다시 로그인해 주세요.':!window.localTest?.state||!window.latestView125?.derived||!window.latestView125?.world?'서버 캐릭터와 월드 상태를 준비하지 못했습니다. 다시 시도해 주세요.':'본편 그리기 지연 · '+String(window.__smdRenderError||window.bootErrors?.at(-1)||'지도 및 캐릭터 첫 프레임 미완료')+'. 새로고침해 주세요.';failNotice(detail)}
               requestAnimationFrame(wait)
             };wait();;
     }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?activeStage+' 응답이 늦어지고 있습니다. 연결을 다시 시도해 주세요.':e.message.startsWith('status-http-')?'서버 상태 API가 HTTP '+e.message.slice(12)+' 오류를 반환했습니다. 다시 시도해 주세요.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':e.message.startsWith('game-state:')?'월드 상태 확인 실패 · '+e.message.slice('game-state:'.length):e.message==='game-state'?'서버 캐릭터 상태를 받지 못했습니다. 잠시 후 다시 시도해 주세요.':e.message==='world-request'?'본편 월드 요청 기능을 불러오지 못했습니다. 새로고침해 주세요.':e.message==='v64-dom-timeout'?'본편 화면을 60초 안에 준비하지 못했습니다. 새로고침해 주세요.':e.message==='session-response-invalid'?'로그인 세션 응답 형식이 잘못되었습니다. 최신 게임 화면으로 새로고침해 주세요.':e.message.startsWith('session-http-')?'로그인 세션 API가 HTTP '+e.message.slice(13)+' 오류를 반환했습니다. 재시도를 눌러 다시 확인해 주세요.':e.message==='unauthenticated'?'로그인 세션이 없습니다. 로그인 화면에서 다시 로그인해 주세요.':e.message==='unselected'?'로그인 세션에 선택한 캐릭터가 없습니다. 캐릭터를 선택한 뒤 입장해 주세요.':e.message==='character'?'캐릭터 목록을 확인하지 못했습니다. 재시도해 주세요.':'서버 연결이 지연되고 있습니다. 현재 단계: '+activeStage+'. 재시도해 주세요.';if(retryEl){needsReload=e.message==='v64-dom-timeout';retryEl.textContent=needsLogin?'로그인으로 이동':needsReload?'본편 새로고침':'다시 시도';}setProgress(Math.max(percent,12),detail);failNotice(detail+' (현재 '+Math.max(percent,12)+'%)');}
