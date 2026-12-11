@@ -59,13 +59,14 @@
   const currentState = () => window.latestView125 || {};
   const position = () => {
     const s = currentState();
-    const p = s.life?.pos || s.world?.pos || (Number.isFinite(s.x) && Number.isFinite(s.y) ? {x:s.x,y:s.y} : null);
+    const p = window.localTest?.state?.life?.pos || s.life?.pos || s.world?.pos || (Number.isFinite(s.x) && Number.isFinite(s.y) ? {x:s.x,y:s.y} : null);
     return {x:Number(p?.x)||0,y:Number(p?.y)||0,direction:Number.isInteger(p?.dir)?p.dir:(Number.isInteger(p?.direction)?p.direction:0)};
   };
   const zone = () => {
     const s = currentState();
-    return String(s.zoneId || s.world?.zoneId || s.world?.region?.id || s.world?.region || s.region?.id || s.region || 'field').slice(0,64);
+    const candidates=[s.zoneId,s.world?.zoneId,s.world?.region?.id,s.world?.region,s.region?.id,s.region];return (candidates.find(x=>typeof x==='string'&&x.trim()&&x!=='field')||'field').slice(0,64);
   };
+  window.__smdCurrentZone=zone;window.__smdCurrentPosition=position;
   const identity = {playerId:null,characterId:null,name:'모험가',zoneId:'field'};
   const remotes = new Map();
   let ws = null;
