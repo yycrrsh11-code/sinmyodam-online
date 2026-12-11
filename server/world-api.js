@@ -23,9 +23,11 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     if(req.method==='POST'&&req.headers.origin&&req.headers.origin!==expected)return json(res,403,{success:false,error:'출처 검증 실패'});
     const isBasic=req.method==='POST'&&u.pathname==='/api/world/combat/basic';
     const requestStarted=Date.now();
-    let me,c;
+    let me,c,basicBody;
     if(isBasic){
       const t=cookie(req);
+      // Read the bounded attack payload while verifying the session, without using it until authentication succeeds.
+      if(t&&defs?.catalog&&worldServer)basicBody=readJson(req,8*1024*1024).then(value=>({value}),error=>({error}));
       if(t)me=(await db.query(`SELECT s.account_id,s.selected_character,a.email,c.id AS character_id,c.name AS character_name FROM smd_sessions s JOIN smd_accounts a ON a.id=s.account_id LEFT JOIN smd_characters c ON c.id=s.selected_character AND c.account_id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())`,[hashToken(t)])).rows[0]||null;
       if(!me)return json(res,401,{success:false,error:'로그인이 필요합니다.'});
       if(!me.selected_character)throw err('캐릭터를 선택하세요.',409);
@@ -37,7 +39,8 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/basic'){
       if(!defs?.catalog||!worldServer)throw err('전투 서버가 준비되지 않았습니다.',503);
-      const x=await readJson(req,8*1024*1024),requestId=typeof x.requestId==='string'?x.requestId:'' ,targetId=typeof x.targetId==='string'?x.targetId:'';
+      const body=basicBody?await basicBody:{value:await readJson(req,8*1024*1024)};if(body.error)throw body.error;
+      const x=body.value,requestId=typeof x.requestId==='string'?x.requestId:'' ,targetId=typeof x.targetId==='string'?x.targetId:'';
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(requestId)||!targetId||targetId.length>100)throw err('공격 요청 정보가 올바르지 않습니다.');
       const bodyReadAt=Date.now();const tx=await db.connect();const poolAt=Date.now();let entity=null,extraEntities=[],result=null;
       try{
@@ -47,8 +50,8 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         let saved,state;
         if(x.save&&x.position){
           validateSave(x.save,defs);const p=x.position;if(typeof p.zoneId!=='string'||p.zoneId.length>64||!Number.isFinite(p.x)||!Number.isFinite(p.y))throw err('위치가 올바르지 않습니다.');
-          const prepared=(await tx.query(`WITH saved AS (INSERT INTO smd_character_saves(character_id,save_version,save_data,updated_at) VALUES($1,1,$2::jsonb,now()) ON CONFLICT(character_id) DO UPDATE SET save_version=1,save_data=EXCLUDED.save_data,updated_at=now() RETURNING save_data), pos AS (UPDATE smd_character_presence SET zone_id=$3,x=$4,y=$5,direction=$6,updated_at=now() WHERE character_id=$1 AND online=true RETURNING zone_id,x,y) SELECT saved.save_data,pos.zone_id,pos.x,pos.y FROM saved LEFT JOIN pos ON true`,[c.id,JSON.stringify(x.save),p.zoneId,p.x,p.y,Number.isInteger(p.direction)?Math.max(0,Math.min(7,p.direction)):0])).rows[0];
-          saved=prepared?.save_data?{save_data:prepared.save_data}:null;state=prepared?.zone_id?prepared:null;
+          const prepared=(await tx.query(`WITH saved AS (INSERT INTO smd_character_saves(character_id,save_version,save_data,updated_at) VALUES($1,1,$2::jsonb,now()) ON CONFLICT(character_id) DO UPDATE SET save_version=1,save_data=EXCLUDED.save_data,updated_at=now() RETURNING character_id), pos AS (UPDATE smd_character_presence SET zone_id=$3,x=$4,y=$5,direction=$6,updated_at=now() WHERE character_id=$1 AND online=true RETURNING zone_id,x,y) SELECT saved.character_id,pos.zone_id,pos.x,pos.y FROM saved LEFT JOIN pos ON true`,[c.id,JSON.stringify(x.save),p.zoneId,p.x,p.y,Number.isInteger(p.direction)?Math.max(0,Math.min(7,p.direction)):0])).rows[0];
+          saved=prepared?.character_id?{save_data:x.save}:null;state=prepared?.zone_id?prepared:null;
         }else{
         if(x.save){validateSave(x.save,defs);await tx.query('INSERT INTO smd_character_saves(character_id,save_version,save_data,updated_at) VALUES($1,1,$2::jsonb,now()) ON CONFLICT(character_id) DO UPDATE SET save_version=1,save_data=EXCLUDED.save_data,updated_at=now()',[c.id,JSON.stringify(x.save)])}
         if(x.position){const p=x.position;if(typeof p.zoneId!=='string'||p.zoneId.length>64||!Number.isFinite(p.x)||!Number.isFinite(p.y))throw err('위치가 올바르지 않습니다.');await tx.query('UPDATE smd_character_presence SET zone_id=$2,x=$3,y=$4,direction=$5,updated_at=now() WHERE character_id=$1 AND online=true',[c.id,p.zoneId,p.x,p.y,Number.isInteger(p.direction)?Math.max(0,Math.min(7,p.direction)):0])}
