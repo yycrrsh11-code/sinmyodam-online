@@ -64,7 +64,7 @@
   };
   const zone = () => {
     const s = currentState();
-    return String(s.zoneId || s.world?.zoneId || s.world?.region || s.region || 'field').slice(0,64);
+    return String(s.zoneId || s.world?.zoneId || s.world?.region?.id || s.world?.region || s.region?.id || s.region || 'field').slice(0,64);
   };
   const identity = {playerId:null,characterId:null,name:'모험가',zoneId:'field'};
   const remotes = new Map();
@@ -83,7 +83,7 @@
     if (!data?.characterId || String(data.characterId)===String(identity.characterId)) return;
     let item=remotes.get(String(data.characterId));
     if(!item){ const el=document.createElement('div'); el.className='smd-remote'; el.innerHTML='<span class="smd-remote-name"></span><i class="smd-remote-dot"></i><i class="smd-remote-dir"></i>'; layer.append(el); item={el,x:Number(data.x)||0,y:Number(data.y)||0,targetX:Number(data.x)||0,targetY:Number(data.y)||0,zoneId:data.zoneId}; remotes.set(String(data.characterId),item); }
-    item.targetX=Number(data.x)||0; item.targetY=Number(data.y)||0; item.zoneId=String(data.zoneId||'field'); item.el.querySelector('.smd-remote-name').textContent=data.name||'접속자'; item.el.querySelector('.smd-remote-dir').style.transform=`rotate(${(Number(data.direction)||0)*45}deg)`; item.el.hidden=item.zoneId!==zone();
+    item.targetX=Number(data.x)||0; item.targetY=Number(data.y)||0; item.zoneId=String(data.zoneId||'field');if(data.state)item.state=data.state; item.el.querySelector('.smd-remote-name').textContent=data.name||'접속자'; item.el.querySelector('.smd-remote-dir').style.transform=`rotate(${(Number(data.direction)||0)*45}deg)`; item.el.hidden=item.zoneId!==zone();
   }
   function removeRemote(id){ const item=remotes.get(String(id)); if(item){item.el.remove();remotes.delete(String(id));} }
   function paintRemotes(){ const s=currentState(); const p=position(); const canvas=document.getElementById('game'); const scale=canvas&&canvas.width?Math.max(1,Math.min(2.2,canvas.clientWidth/canvas.width)):1; const cx=canvas?.clientWidth?canvas.clientWidth/2:innerWidth/2, cy=canvas?.clientHeight?canvas.clientHeight/2:innerHeight/2; for(const item of remotes.values()){item.x+=(item.targetX-item.x)*.32;item.y+=(item.targetY-item.y)*.32;item.el.hidden=item.zoneId!==zone(); if(item.el.hidden)continue; const dx=(item.x-p.x)*32*scale,dy=(item.y-p.y)*32*scale; item.el.style.left=`${cx+dx}px`;item.el.style.top=`${cy+dy}px`; } requestAnimationFrame(paintRemotes); }
@@ -136,12 +136,13 @@
       try{ ws=new WebSocket(`${proto}://${location.host}/ws`); }catch{resolve(false);return}
       let done=false; const finish=v=>{if(!done){done=true;resolve(v)}};
       ws.addEventListener('open',()=>{ ws.send(JSON.stringify({type:'auth',playerId:identity.playerId,characterId:identity.characterId,zoneId:identity.zoneId})); });
-      ws.addEventListener('message',ev=>{ let m;try{m=JSON.parse(ev.data)}catch{return} if(m.type==='ready'){wsReady=true;identity.zoneId=m.zoneId||identity.zoneId;setProgress(82,'WebSocket 연결 완료 · 월드 동기화 중…');finish(true);} else if(m.type==='join'||m.type==='presence'){renderRemote(m);} else if(m.type==='move'){renderRemote(m);} else if(m.type==='leave'){removeRemote(m.characterId||m.playerId);} else if(m.type==='chat'){addChat(m.name||'이용자',m.text||'');} });
+      ws.addEventListener('message',ev=>{ let m;try{m=JSON.parse(ev.data)}catch{return} if(m.type==='ready'){wsReady=true;identity.zoneId=m.zoneId||identity.zoneId;setProgress(82,'WebSocket 연결 완료 · 월드 동기화 중…');finish(true);} else if(m.type==='join'||m.type==='presence'){renderRemote(m);} else if(m.type==='move'){renderRemote(m);} else if(m.type==='leave'){removeRemote(m.characterId||m.playerId);} else if(m.type==='chat'){addChat(m.name||'이용자',m.text||'');} window.dispatchEvent(new CustomEvent('smd-world-message',{detail:m})); });
       ws.addEventListener('error',()=>{wsReady=false;finish(false)});
       ws.addEventListener('close',()=>{wsReady=false; if(finished&&identity.characterId)setTimeout(()=>{if(!wsReady)connectSocket()},1800); });
       setTimeout(()=>{if(!done){try{ws.close()}catch{}finish(false)}},4500);
     });
   }
+  window.__smdWorldSocket={send(m){if(!wsReady||!ws||ws.readyState!==1)return false;ws.send(JSON.stringify(m));return true;},get identity(){return identity;},get peers(){return remotes;}};
   function sendMove(){ const now=performance.now(); if(!wsReady||!ws||ws.readyState!==1||now-lastMove<120)return; lastMove=now; const p=position(); const z=zone(); if(z!==identity.zoneId)identity.zoneId=z; ws.send(JSON.stringify({type:'move',playerId:identity.playerId,characterId:identity.characterId,zoneId:z,x:p.x,y:p.y,direction:p.direction})); }
   let worldRequestWrapped=false;
   const worldRequestHook=setInterval(()=>{if(worldRequestWrapped||typeof window.worldRequest!=='function')return;const original=window.worldRequest;window.worldRequest=function(q){const result=original.call(this,q);if(q?.kind==='lifeMove')sendMove();return result};worldRequestWrapped=true;clearInterval(worldRequestHook)},100);
