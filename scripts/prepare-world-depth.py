@@ -25,16 +25,17 @@ hooks = {
         b"if(drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true))window.__smdPlayerCharacterPainted=true;g.restore();drawLifePresentation(g,s,performance.now())",
 
 
-    u8(r""""id":"whirlwind","name":"회오리""""): u8(r""""id":"whirlwind","name":"축사경""""),
-    u8(r""""coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":3""""): u8(r""""coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":4""""),
-    u8(r""""maxTargets":6,"perHitCoefficient":1.0999999999999999,"individualMastery":true,"elements":["바람"]}""""): u8(r""""maxTargets":6,"perHitCoefficient":0.825,"individualMastery":true,"elements":["바람"]}""""),
-    u8(r""""whirlwind":{"name":"회오리","path":"assets/skill-icons/whirlwind.png"""""): u8(r""""whirlwind":{"name":"축사경","path":"assets/skill-icons/whirlwind.png""""),
-    u8(r""""manual_whirlwind":{"name":"회오리 기술서"""""): u8(r""""manual_whirlwind":{"name":"축사경 기술서""""),
-    u8(r""""whirlwind":"회오리를 일으켜 주변 적들을 공격합니다."""""): u8(r""""whirlwind":"축사경의 봉인진으로 주변 적들을 네 차례 타격합니다."""""),
-    u8(r""""whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"회오리"}""""): u8(r""""whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"축사경"}""""),
+
+    u8(r'''"id":"whirlwind","name":"회오리"'''): u8(r'''"id":"whirlwind","name":"축사경"'''),
+    u8(r'''"coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":3'''): u8(r'''"coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":4'''),
+    u8(r'''"maxTargets":6,"perHitCoefficient":1.0999999999999999,"individualMastery":true,"elements":["바람"]}'''): u8(r'''"maxTargets":6,"perHitCoefficient":0.825,"individualMastery":true,"elements":["바람"]}'''),
+    u8(r'''"whirlwind":{"name":"회오리","path":"assets/skill-icons/whirlwind.png"'''): u8(r'''"whirlwind":{"name":"축사경","path":"assets/skill-icons/whirlwind.png"'''),
+    u8(r'''"manual_whirlwind":{"name":"회오리 기술서"'''): u8(r'''"manual_whirlwind":{"name":"축사경 기술서"'''),
+    u8(r'''"whirlwind":"회오리를 일으켜 주변 적들을 공격합니다."'''): u8(r'''"whirlwind":"축사경의 봉인진으로 주변 적들을 네 차례 타격합니다."'''),
+    u8(r'''"whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"회오리"}'''): u8(r'''"whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"축사경"}'''),
     u8(r"""vortex:{name:'회오리',duration:2240,release:520,hit:1000,preview:1040,shots:[{hit:1000}],color:'#b8e9df',ink:'#50716b'}"""): u8(r"""vortex:{name:'축사경',duration:3100,release:520,hit:680,preview:1760,shots:[{hit:680},{hit:1120},{hit:1560},{hit:2000}],color:'#b8e9df',ink:'#50716b'}"""),
-    u8(r""""whirlwind":[680,1120,1560]"""): u8(r""""whirlwind":[680,1120,1560,2000]"""),
-    u8(r""""id":"fan33_vortex","name":"회오리""""): u8(r""""id":"fan33_vortex","name":"축사경""""),
+    u8(r'''"whirlwind":[680,1120,1560]'''): u8(r'''"whirlwind":[680,1120,1560,2000]'''),
+    u8(r'''"id":"fan33_vortex","name":"회오리"'''): u8(r'''"id":"fan33_vortex","name":"축사경"'''),
     u8(r"""windRibbon(pts,12,b*.95,30+j)}}
 }
 
@@ -43,7 +44,7 @@ function renderFX(){let k=cfg[active],p=tip(t)"""): u8(r"""windRibbon(pts,12,b*.
  if(!back)for(const shot of (k.shots||[]).slice(1)){const age=t-shot.hit;if(age<0||age>500)continue;const u=smooth(age/500),alpha=1-smooth(age/500),rr=26+116*u,ring=[];for(let i=0;i<=72;i++){const th=i/72*TAU,p=world(Math.cos(th)*rr,Math.sin(th)*rr,3+Math.sin(th*5+phase)*3);ring.push({...p,u:i/72,width:.48+.52*Math.sin(Math.PI*i/72)});}windRibbon(ring,7*(1-u)+1,alpha*.9,40+shot.hit);for(let j=0;j<10;j++){const th=j*TAU/10+phase*.3,r=rr*(.74+.18*noise(j)),p=world(Math.cos(th)*r,Math.sin(th)*r,4+u*18);radiant(p.x,p.y,4+u*2,6+u*3,j%3?"#c4f2e4":"#fff0b0",alpha*.72);}dust3(0,0,age,false);radiant(target.x,315,22+u*72,9+u*21,"#a8e7d5",alpha*.25);}
 }
 
-function renderFX(){let k=cfg[active],p=tip(t)""")
+function renderFX(){let k=cfg[active],p=tip(t)"""),
 
 }
 
