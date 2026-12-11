@@ -24,3 +24,15 @@ for label, marker, before, after in [('hunt','btn.onclick=()=>hunt?stop():window
     part=re.sub(r'data:[^"\']{100,}', '[asset]',part)
     print('SMD compatibility',label,part[:3500])
 PY
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+s=Path('client/game.html').read_text(encoding='utf-8')
+for label,pattern in [('worldRequest',r'(?:async\s+)?function\s+worldRequest\s*\('),('worldRequestAssign',r'window\.worldRequest\s*='),('legacyFetch',r'const original=window\.fetch;window\.fetch='),('travel',r'function\s+yoki\w*(?:Route|Move|Travel)\w*\s*\('),('travelAssign',r'window\.\w*(?:AutoMove|autoMove|AutoTravel|autoTravel)\w*\s*='),('worldURL',r'/api/world/[a-zA-Z0-9_/-]+')]:
+    for i,m in enumerate(re.finditer(pattern,s)):
+        if i>=8:break
+        a=max(0,m.start()-(180 if label=='worldURL' else 0));b=min(len(s),m.start()+(380 if label=='worldURL' else 2400))
+        snippet=re.sub(r'data:[^"\']{100,}','[asset]',s[a:b])
+        print('SMD route source',label,i,snippet[:2400])
+PY
