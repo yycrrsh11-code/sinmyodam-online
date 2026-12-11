@@ -21,12 +21,20 @@ export function parseGameDefinitions(source){
   const profileMarker='factories["./balance.json"]=(r,m)=>{m.exports=';
   const balance=readJsonAfter(source,profileMarker);
   const catalog=readJsonAfter(source,'factories["./catalog.json"]=(r,m)=>{m.exports=');
+  const equipment=readJsonAfter(source,'factories["./equipment.json"]=(r,m)=>{m.exports=');
+  const procAt=source.indexOf('const PROC138=Object.freeze(Object.fromEntries(Object.entries({');
+  const procEnd=procAt<0?-1:source.indexOf('const PROC_TOKEN138',procAt);
+  const procSource=procAt>=0&&procEnd>procAt?source.slice(procAt,procEnd):'';
+  const procRules=Object.fromEntries([...procSource.matchAll(/([A-Za-z0-9_]+):\[\s*((?:\d+(?:\.\d*)?|\.\d+))\s*,\s*((?:\d+(?:\.\d*)?|\.\d+))\s*,\s*(\d+)\s*,'([^']+)','([^']+)'\]/g)].map(m=>[m[1],{initial:Number(m[2]),max:Number(m[3]),cooldownMs:Number(m[4]),trigger:m[5],group:m[6]}]));
+  for(const id of ['rapid_arrows','focus','piercing_arrow','swift','meteor_arrows'])if(procRules[id])Object.assign(procRules[id],{initial:.09,max:.25});
+  const focus=catalog.skills?.find(k=>k.id==='focus');if(focus)Object.assign(focus,{effectKey:'hit',amount:10,durationMs:20000});
+  const swift=catalog.skills?.find(k=>k.id==='swift');if(swift)Object.assign(swift,{effectKey:'dodge',amount:10,durationMs:20000});
   const spawns=(meta.spawns||[]).flatMap(s=>{
     const p=content.profiles?.[s.monsterId];if(!p||typeof s.id!=='string')return[];
     return [{id:s.id,zoneId:String(s.region||'field'),monsterId:s.monsterId,name:String(meta.assets?.[s.monsterId]?.name||s.monsterId),x:Number(s.x),y:Number(s.y),respawnMs:Math.max(5000,Math.min(120000,Number(s.respawnMs)||15000))}];
   }).filter(s=>Number.isFinite(s.x)&&Number.isFinite(s.y));
   const profiles=Object.entries(content.profiles||{}).map(([id,p])=>({id,hp:Number(p.hp),attack:Number(p.attack),defense:Number(p.defense),risk:Number(p.risk)||0,intervalMs:Math.max(500,Math.min(30000,Number(p.intervalMs)||2400)),rank:String(p.rankV3||'일반'),category:String(p.category||'other')})).filter(p=>Number.isFinite(p.hp)&&p.hp>0&&Number.isFinite(p.attack)&&Number.isFinite(p.defense));
-  return {profiles,spawns,balance,catalog};
+  return {profiles,spawns,balance,catalog,equipment,procRules};
 }
 
 export async function loadGameDefinitions(root){

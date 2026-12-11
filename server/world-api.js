@@ -1,4 +1,5 @@
 import {hashToken,cookieToken} from '../auth/session.js';
+import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage} from './combat-basic.js';
 
 const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))};
 const readJson=async(req,maxBytes=32768)=>{let s='';for await(const c of req){s+=c;if(s.length>maxBytes){const e=Error('요청 크기 초과');e.code=413;throw e}}try{return JSON.parse(s||'{}')}catch{const e=Error('JSON 오류');e.code=400;throw e}};
@@ -10,13 +11,69 @@ async function partyState(db,c){const r=await db.query(`SELECT p.id,p.leader_cha
  FROM smd_world_party_members m JOIN smd_world_parties p ON p.id=m.party_id JOIN smd_characters c2 ON c2.id=m.character_id
  LEFT JOIN smd_character_presence pr ON pr.character_id=m.character_id LEFT JOIN smd_character_runtime rt ON rt.character_id=m.character_id WHERE m.party_id=(SELECT party_id FROM smd_world_party_members WHERE character_id=$1) ORDER BY m.joined_at`,[c.id]);const invites=await db.query(`SELECT i.id,i.party_id,c.name AS from_name FROM smd_world_party_invites i JOIN smd_characters c ON c.id=i.from_character_id WHERE i.to_character_id=$1 AND i.accepted_at IS NULL AND i.expires_at>now() ORDER BY i.created_at DESC`,[c.id]);return {partyId:r.rows[0]?.id||null,selfId:c.id,members:r.rows.map(x=>({id:x.character_id,name:x.name,leader:String(x.leader_character_id)===String(x.character_id),online:x.online,zoneId:x.zone_id,x:Number(x.x)||0,y:Number(x.y)||0,hp:Number(x.hp)||0,maxHp:Number(x.max_hp)||0,mp:Number(x.mp)||0,maxMp:Number(x.max_mp)||0,combatState:x.combat_state||'idle'})),invites:invites.rows.map(x=>({id:x.id,partyId:x.party_id,fromName:x.from_name}))}}
 
-export async function worldApi(req,res,u,db){
+export async function worldApi(req,res,u,db,defs=null,worldServer=null){
   if(!u.pathname.startsWith('/api/world/')&&!u.pathname.startsWith('/api/party'))return false;
   try{
     const expected=process.env.PUBLIC_ORIGIN||`http://localhost:${process.env.PORT||8080}`;
     if(req.method==='POST'&&req.headers.origin&&req.headers.origin!==expected)return json(res,403,{success:false,error:'출처 검증 실패'});
     const me=await user(db,req);if(!me){json(res,401,{success:false,error:'로그인이 필요합니다.'});return true}
     const c=await character(db,me);
+    if(req.method==='POST'&&u.pathname==='/api/world/combat/basic'){
+      if(!defs?.catalog||!worldServer)throw err('전투 서버가 준비되지 않았습니다.',503);
+      const x=await readJson(req),requestId=typeof x.requestId==='string'?x.requestId:'' ,targetId=typeof x.targetId==='string'?x.targetId:'';
+      if(!/^[A-Za-z0-9_-]{1,100}$/.test(requestId)||!targetId||targetId.length>100)throw err('공격 요청 정보가 올바르지 않습니다.');
+      const tx=await db.connect();let entity=null,extraEntities=[],result=null;
+      try{
+        await tx.query('BEGIN');
+        const prior=(await tx.query('SELECT result FROM smd_world_combat_requests WHERE character_id=$1 AND request_id=$2',[c.id,requestId])).rows[0];
+        if(prior){result=prior.result;await tx.query('COMMIT');return json(res,200,result)}
+        const saved=(await tx.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];if(!saved)throw err('캐릭터 저장 데이터를 먼저 동기화하세요.',409);
+        const state=(await tx.query('SELECT zone_id,x,y FROM smd_character_presence WHERE character_id=$1 AND online=true',[c.id])).rows[0];if(!state)throw err('월드 위치를 확인할 수 없습니다.',409);
+        if(state.zone_id==='village')throw err('마을 안전 구역에서는 공격할 수 없습니다.',409);
+        const row=(await tx.query(`SELECT e.zone_id AS "zoneId",e.entity_id AS id,e.monster_id AS "monsterId",e.name,e.x,e.y,e.hp,e.max_hp AS "maxHp",e.death_count AS "deathCount",EXTRACT(EPOCH FROM e.respawn_at)*1000 AS "respawnAt",sp.respawn_ms AS "respawnMs",t.max_hp AS "templateMaxHp",t.defense
+          FROM smd_world_entities e JOIN smd_world_monster_spawns sp ON sp.zone_id=e.zone_id AND sp.entity_id=e.entity_id JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.entity_id=$2 FOR UPDATE OF e`,[state.zone_id,targetId])).rows[0];
+        if(!row)throw err('공격 대상을 찾을 수 없습니다.',404);
+        const weapon=defs.catalog.weapons?.[saved.save_data.s?.weapon];if(!weapon)throw err('장착 무기를 확인할 수 없습니다.',409);
+        if(Math.hypot(Number(state.x)-Number(row.x),Number(state.y)-Number(row.y))>Number(weapon.range))throw err('공격 사거리를 벗어났습니다.',409);
+        const calc=calculateBasicDamage(saved.save_data,defs);if(calc.error)throw err('캐릭터 전투 수치를 확인할 수 없습니다.',409);
+        await tx.query('INSERT INTO smd_character_combat_cooldowns(character_id) VALUES($1) ON CONFLICT(character_id) DO NOTHING',[c.id]);
+        const cd=(await tx.query('SELECT last_basic_at AS "lastBasicAt" FROM smd_character_combat_cooldowns WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];
+        const now=Date.now(),last=cd?.lastBasicAt?new Date(cd.lastBasicAt).getTime():0;
+        if(now-last<calc.intervalMs)throw err('기본 공격 대기 중입니다.',429);
+        await tx.query('UPDATE smd_character_combat_cooldowns SET last_basic_at=to_timestamp($2/1000.0) WHERE character_id=$1',[c.id,now]);
+        let hp=Number(row.hp),maxHp=Number(row.maxHp),deathCount=Number(row.deathCount)||0;
+        if(hp<=0){if(Number(row.respawnAt)>now)throw err('대상이 아직 재생성되지 않았습니다.',409);hp=Number(row.templateMaxHp);maxHp=hp}
+        const baseDamage=calc.hit?mitigateBasicDamage(calc.damage,Number(row.defense),defs.balance):0,damageMap=new Map([[String(row.id),baseDamage]]),entityMap=new Map([[String(row.id),{...row,hp,maxHp,deathCount}]]),procIds=[];let spirit=null;
+        if(calc.hit){
+          const savedData=saved.save_data,sv=savedData.s||{},active=new Set(sv.slots?.active||[]),learned=sv.learned||{},rules=defs.procRules||{};
+          if(weapon.group==='fan'){const mastery=Math.max(0,Math.min(100,Number(sv.skills?.[weapon.training])||0)),chance=.07+.08*mastery/100;if(Math.random()<chance){const count=1+Math.floor(Math.random()*5),perSpiritDamage=Math.max(1,Math.round(baseDamage*(.10+.05*mastery/100)));damageMap.set(String(row.id),baseDamage+count*perSpiritDamage);spirit={count,perSpiritDamage,multiplier:.10+.05*mastery/100}}}
+          for(const group of ['attack','support']){
+            const candidates=(defs.catalog.skills||[]).filter(k=>{const p=rules[k.id],m=Number(learned[k.id]?.value);if(!p||p.trigger!=='basicHit'||p.group!==group||!active.has(k.id)||!learned[k.id]||sv.proc138?.enabled?.[k.id]===false||group==='attack'&&(k.effect!=='damage'||sv.pending)||group==='support'&&(k.effect!=='buff'||!k.effectKey||!Number.isFinite(Number(k.amount)))||!Number.isFinite(m)||m<0||m>100)return false;if(sv.cooldowns?.[k.id]>now)return false;if((k.weapons||[]).length&&!k.weapons.includes(weapon.group))return false;if(Object.entries(k.requiredTraining||{}).some(([n,v])=>(Number(sv.skills?.[n])||0)<v))return false;if(Object.entries(k.requiredStats||{}).some(([n,v])=>(Number(sv.stats?.[n])||0)<v))return false;if((k.prerequisites||[]).some(id=>!learned[id]))return false;if(k.effect==='buff'&&sv.effects?.[k.effectKey]?.until>now)return false;return true});
+            const ids=candidates.map(k=>k.id),cooldowns=ids.length?(await tx.query('SELECT skill_id AS id,next_at AS "nextAt" FROM smd_character_skill_cooldowns WHERE character_id=$1 AND skill_id=ANY($2::text[])',[c.id,ids])).rows:[],cooldownMap=new Map(cooldowns.map(z=>[z.id,new Date(z.nextAt).getTime()]));
+            const ready=candidates.filter(k=>{const p=rules[k.id],m=Number(learned[k.id]?.value)||0,rate=Math.max(0,Math.min(.95,p.initial+(p.max-p.initial)*m/100)),probability=['rapid_arrows','focus','piercing_arrow','swift','meteor_arrows'].includes(k.id)?rate:1-Math.pow(1-rate,Math.max(.1,calc.intervalMs/1000));return (cooldownMap.get(k.id)||0)<=now&&Math.random()<probability});
+            if(!ready.length)continue;const skill=ready[Math.floor(Math.random()*ready.length)],p=rules[skill.id];
+            if(group==='attack'){
+              let targets=[entityMap.get(String(row.id))];
+              if(skill.target!=='single'){
+                const nearby=(await tx.query(`SELECT e.zone_id AS "zoneId",e.entity_id AS id,e.monster_id AS "monsterId",e.name,e.x,e.y,e.hp,e.max_hp AS "maxHp",e.death_count AS "deathCount",EXTRACT(EPOCH FROM e.respawn_at)*1000 AS "respawnAt",sp.respawn_ms AS "respawnMs",t.defense FROM smd_world_entities e JOIN smd_world_monster_spawns sp ON sp.zone_id=e.zone_id AND sp.entity_id=e.entity_id JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.hp>0 AND hypot(e.x-$2,e.y-$3)<=$4 ORDER BY hypot(e.x-$2,e.y-$3) LIMIT 120 FOR UPDATE OF e`,[row.zoneId,state.x,state.y,Number(skill.range)||0])).rows;
+                const all=new Map([...nearby.map(v=>[String(v.id),v]),[String(row.id),entityMap.get(String(row.id))]]),vx=Number(row.x)-Number(state.x),vy=Number(row.y)-Number(state.y),length=Math.max(.0001,Math.hypot(vx,vy)),ux=vx/length,uy=vy/length;
+                targets=[...all.values()].filter(v=>{const dx=Number(v.x)-Number(state.x),dy=Number(v.y)-Number(state.y),dist=Math.hypot(dx,dy);if(String(v.id)===String(row.id))return true;if(skill.target==='line'){const along=dx*ux+dy*uy,cross=Math.abs(dx*uy-dy*ux);return along>=0&&along<=Number(skill.range)&&cross<=Number(skill.width||.8)}if(skill.target==='cone'){const dot=(dx*vx+dy*vy)/(Math.max(.0001,dist*length));return dist<=Number(skill.range)&&dot>=Math.cos(Number(skill.angle||90)*Math.PI/360)}if(skill.target==='circleTarget')return Math.hypot(Number(v.x)-Number(row.x),Number(v.y)-Number(row.y))<=Number(skill.radius||2);return dist<=Number(skill.range)}).sort((a,b)=>Math.hypot(Number(a.x)-Number(state.x),Number(a.y)-Number(state.y))-Math.hypot(Number(b.x)-Number(state.x),Number(b.y)-Number(state.y))).slice(0,Math.max(1,Math.min(20,Number(skill.maxTargets)||1)));
+              }
+              for(const target of targets){const id=String(target.id),current=entityMap.get(id)||target,effect=calculateProcDamage(savedData,skill,defs,Number(current.defense));if(effect.error)continue;damageMap.set(id,(damageMap.get(id)||0)+effect.damage);entityMap.set(id,current)}
+            }else{sv.effects??={};sv.effects[skill.effectKey]={amount:Number(skill.amount),source34:skill.id,until:now+Math.max(1000,Math.min(120000,Number(skill.durationMs)||1000))};savedData.s=sv}
+            procIds.push(skill.id);await tx.query('INSERT INTO smd_character_skill_cooldowns(character_id,skill_id,next_at) VALUES($1,$2,to_timestamp($3/1000.0)) ON CONFLICT(character_id,skill_id) DO UPDATE SET next_at=EXCLUDED.next_at',[c.id,skill.id,now+Number(p.cooldownMs)]);
+          }
+          if(procIds.some(id=>rules[id]?.group==='support'))await tx.query('UPDATE smd_character_saves SET save_data=$2::jsonb,updated_at=now() WHERE character_id=$1',[c.id,JSON.stringify(savedData)]);
+        }
+        const targetUpdates=[];
+        for(const [id,target] of entityMap){const previous=Number(target.hp),nextHp=Math.max(0,previous-(damageMap.get(id)||0));let nextDeathCount=Number(target.deathCount)||0,nextRespawnAt=null;if(nextHp===0&&previous>0){nextDeathCount++;nextRespawnAt=now+Math.max(5000,Math.min(120000,Number(target.respawnMs)||15000))}await tx.query(`UPDATE smd_world_entities SET hp=$3,max_hp=$4,death_count=$5,respawn_at=CASE WHEN $6::double precision IS NULL THEN NULL ELSE to_timestamp($6/1000.0) END,updated_at=now() WHERE zone_id=$1 AND entity_id=$2`,[target.zoneId,target.id,nextHp,Number(target.maxHp)||Number(target.templateMaxHp)||previous,nextDeathCount,nextRespawnAt]);const update={id:target.id,zoneId:target.zoneId,monsterId:target.monsterId,name:target.name,x:Number(target.x),y:Number(target.y),hp:nextHp,maxHp:Number(target.maxHp)||Number(target.templateMaxHp)||previous,deathCount:nextDeathCount,respawnAt:nextRespawnAt,damage:previous-nextHp};targetUpdates.push(update);if(id===String(row.id))entity=update;else extraEntities.push(update)}
+        result={success:true,requestId,targetId:row.id,zoneId:row.zoneId,monsterId:row.monsterId,damage:targetUpdates.find(v=>String(v.id)===String(row.id))?.damage||0,hp:entity?.hp,maxHp:entity?.maxHp,deathCount:entity?.deathCount,respawnAt:entity?.respawnAt,crit:calc.crit,hit:calc.hit,basicHit:calc.hit,basicCrit:calc.crit,basicDamage:baseDamage,procIds,spirit,targetUpdates};
+        await tx.query('INSERT INTO smd_world_combat_requests(character_id,request_id,result) VALUES($1,$2,$3::jsonb)',[c.id,requestId,JSON.stringify(result)]);
+        await tx.query('COMMIT');
+        entity={id:row.id,zoneId:row.zoneId,monsterId:row.monsterId,name:row.name,x:Number(row.x),y:Number(row.y),hp,maxHp,deathCount,respawnAt};
+      }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
+      if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);return json(res,200,result);
+    }
     if(u.pathname==='/api/world/save'){
       if(req.method==='GET'){
         const r=await db.query('SELECT save_data AS save,save_version AS version,updated_at AS "updatedAt" FROM smd_character_saves WHERE character_id=$1',[c.id]);

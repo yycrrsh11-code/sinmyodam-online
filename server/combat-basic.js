@@ -1,0 +1,51 @@
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+
+export function calculateBasicDamage(save,defs,rng=Math.random){
+  const s=save?.s,weapon=defs.catalog?.weapons?.[s?.weapon],balance=defs.balance;
+  if(!s||!weapon||!balance?.formula||!balance?.caps)return{error:'weapon'};
+  const stats=s.stats||{},skills=s.skills||{},combat=balance.combatSkills||[];
+  if(Object.values(stats).some(v=>!Number.isFinite(v)||v<balance.statMin||v>balance.statMax)||Object.values(stats).reduce((a,v)=>a+v,0)>balance.statTotal)return{error:'stats'};
+  if(combat.some(k=>!Number.isFinite(skills[k]??0)||(skills[k]??0)<0||(skills[k]??0)>balance.skillMax)||combat.reduce((a,k)=>a+(skills[k]||0),0)>balance.combatTotal)return{error:'mastery'};
+  const e=s.equipment||{};if(!e||typeof e!=='object'||Array.isArray(e)||Object.values(e).some(v=>!Number.isFinite(v)||Math.abs(v)>10000))return{error:'equipment'};
+  const a=balance.actions?.[weapon.action],f=balance.formula,c=balance.caps;if(!a)return{error:'weapon'};
+  const magic=a.type==='magic',ranged=a.range==='ranged',mainStat=magic?'SPI':ranged?'DEX':'STR';
+  const attack=stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(e.attack||0)+(e.weaponPhysical||0)+(magic?(e.magic||0)+(e.weaponMagic||0):(ranged?(e.rangedAttack||0):(e.meleeAttack||0)));
+  if(!Number.isFinite(attack)||attack<=0)return{error:'attack'};
+  const skillPower=Math.max(.1,Number(f.skillBase)+Number(skills[weapon.training]||0)*Number(f.skillSlope));
+  const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(e.hit||0)+(magic?(e.mhit||0):(e.phit||0)),0,100);
+  const critChance=clamp(Number(f.critBase)+stats[magic?'SPI':'SEN']*Number(f.critStat)+(magic?(e.mcrit||0):(e.pcrit||0)),0,c.crit);
+  const critDamage=clamp(Number(c.baseCritDamage)+(e.critDamage||0),0,c.critDamage)/100;
+  const defense=0; // Filled from the server-owned monster template by the attack handler.
+  const weaponBonus=1+(e.weaponDamage||0)+(magic?(e.magicDamage||0):0)+(e.directDamage||0);
+  if(rng()*100>=accuracy)return{hit:false,damage:0,crit:false,intervalMs:weapon.intervalMs};
+  const crit=rng()*100<critChance,critical=crit?critDamage:1;
+  return{hit:true,damage:Math.max(1,Math.round(attack*Number(weapon.coefficient||1)*skillPower*weaponBonus*critical)),crit,accuracy,critChance,intervalMs:Math.max(balance.minIntervalMs,Number(weapon.intervalMs)/(1+clamp(e.attackSpeed||0,0,c.attackSpeed)/100)),defense};
+}
+
+export function mitigateBasicDamage(raw,defense,balance){
+  const f=balance.formula,c=balance.caps,d=Number(defense)||0;
+  return Math.max(1,Math.round(raw*(1-clamp(d/(d+Number(f.defConstant)),0,c.reduction/100))));
+}
+
+export function calculateProcDamage(save,skill,defs,defense=0,rng=Math.random){
+  const s=save?.s,balance=defs.balance,weapon=defs.catalog?.weapons?.[s?.weapon];
+  if(!s||!weapon||skill?.effect!=='damage'||!Number.isFinite(Number(skill.coefficient)))return{error:'skill'};
+  const stats=s.stats||{},learned=s.learned?.[skill.id],mastery=Number(learned?.value)||0,training=Number(s.skills?.[skill.training])||0;
+  const magic=skill.attackStat==='magic',ranged=skill.attackStat==='ranged',mainStat=magic?'SPI':ranged?'DEX':'STR',e=s.equipment||{};
+  if(!Number.isFinite(stats[mainStat]))return{error:'stats'};
+  if(Array.isArray(skill.weapons)&&skill.weapons.length&&!skill.weapons.includes(weapon.group))return{error:'weapon'};
+  const f=balance.formula,c=balance.caps,atk=stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(Number(e.attack)||0)+(Number(e.weaponPhysical)||0)+(magic?(Number(e.magic)||0)+(Number(e.weaponMagic)||0):(ranged?(Number(e.rangedAttack)||0):(Number(e.meleeAttack)||0)));
+  const bonus=1+(skill.scope==='exclusive'?(Number(e.weaponDamage)||0):0)+(magic?(Number(e.magicDamage)||0):0)+(Number(e.directDamage)||0);
+  const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(Number(e.hit)||0)+(magic?(Number(e.mhit)||0):(Number(e.phit)||0)),0,100);
+  const critChance=clamp(Number(f.critBase)+stats[magic?'SPI':'SEN']*Number(f.critStat)+(magic?(Number(e.mcrit)||0):(Number(e.pcrit)||0)),0,c.crit);
+  const critDamage=clamp(Number(c.baseCritDamage)+(Number(e.critDamage)||0),0,c.critDamage)/100;
+  const skillPower=Math.max(.1,Number(f.skillBase)+training*Number(f.skillSlope)),masteryMultiplier=1+mastery*Number(f.masterySlope??.002),fit=1;
+  let damage=0,hits=0;const count=Math.max(1,Math.min(20,Number(skill.hits)||1));
+  for(let i=0;i<count;i++){
+    if(rng()*100>=accuracy)continue;
+    const crit=rng()*100<critChance?critDamage:1;
+    const raw=Math.max(1,Math.round(atk*(Number(skill.coefficient)/count)*skillPower*masteryMultiplier*bonus*fit*crit));
+    damage+=mitigateBasicDamage(raw,Number(defense)||0,balance);hits++;
+  }
+  return{damage,hits,mastery,accuracy,critChance};
+}

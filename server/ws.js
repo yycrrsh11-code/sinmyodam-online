@@ -50,15 +50,9 @@ export function attachWorld(server,db){
         const now=Date.now();if(now-peer.lastStateSave>2000){peer.lastStateSave=now;db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,hp,maxHp,mp,maxMp,combatState,targetId,peer.x,peer.y,peer.direction]).catch(()=>{})}
         const room=entityMap(peer.zoneId),delta=[],list=Array.isArray(m.entities)?m.entities.slice(0,160):[];
         for(const e of list){
-          if(!e||typeof e.id!=='string'||e.id.length>100||!Number.isFinite(Number(e.hp))||!Number.isFinite(Number(e.maxHp)))continue;
-          const mx=Math.max(1,Math.min(100000000,Number(e.maxHp))),ehp=Math.max(0,Math.min(mx,Number(e.hp))),x=Number(e.x),y=Number(e.y);if(!Number.isFinite(x)||!Number.isFinite(y))continue;
-          let q=room.get(e.id);
-          if(!q){q={id:e.id,monsterId:String(e.monsterId||'').slice(0,80),name:String(e.name||'').slice(0,80),region:String(e.region||peer.zoneId).slice(0,64),x,y,hp:ehp,maxHp:mx,deathCount:Math.max(0,Number(e.deathCount)||0),respawnAt:0,controllerId:id,updatedAt:now};room.set(e.id,q);delta.push(q);continue}
-          if(q.hp<=0&&q.respawnAt&&now>=q.respawnAt&&ehp>0){Object.assign(q,{hp:ehp,maxHp:mx,x,y,deathCount:Math.max(q.deathCount,Number(e.deathCount)||0),respawnAt:0,updatedAt:now});delta.push(q);continue}
-          let changed=false;
-          if(ehp<q.hp){q.hp=ehp;changed=true;if(ehp===0){q.deathCount=Math.max(q.deathCount+1,Number(e.deathCount)||0);q.respawnAt=now+Math.max(5000,Math.min(120000,Number(e.respawnMs)||15000))}}
-          if(q.controllerId===id||!peers.get(q.controllerId)?.authenticated){q.controllerId=id;if(Math.hypot(q.x-x,q.y-y)>.05){q.x=x;q.y=y;changed=true}}
-          if(changed){q.updatedAt=now;delta.push(q)}
+          if(!e||typeof e.id!=='string'||e.id.length>100||!Number.isFinite(Number(e.x))||!Number.isFinite(Number(e.y)))continue;
+          const q=room.get(e.id);if(!q)continue;
+          if(q.controllerId===id||!peers.get(q.controllerId)?.authenticated){q.controllerId=id;if(Math.hypot(q.x-Number(e.x),q.y-Number(e.y))>.05){q.x=Number(e.x);q.y=Number(e.y);q.updatedAt=now;delta.push(q)}}
         }
         if(delta.length){for(const q of delta)db.query(`INSERT INTO smd_world_entities(zone_id,entity_id,monster_id,name,x,y,hp,max_hp,death_count,respawn_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $10>0 THEN to_timestamp($10/1000.0) ELSE NULL END,now()) ON CONFLICT(zone_id,entity_id) DO UPDATE SET x=EXCLUDED.x,y=EXCLUDED.y,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,death_count=EXCLUDED.death_count,respawn_at=EXCLUDED.respawn_at,updated_at=now()`,[peer.zoneId,q.id,q.monsterId,q.name,q.x,q.y,q.hp,q.maxHp,q.deathCount,q.respawnAt]).catch(()=>{});broadcast({type:'worldEntities',zoneId:peer.zoneId,entities:delta})}
         if(!peer.worldSnapshotSent){send(peer,{type:'worldSnapshot',zoneId:peer.zoneId,entities:[...room.values()]});peer.worldSnapshotSent=true}
@@ -92,6 +86,7 @@ export function attachWorld(server,db){
     message:(characterId,message)=>{const p=peers.get(String(characterId));if(!p?.authenticated||p.ws.readyState!==1)return false;p.ws.send(JSON.stringify(message));return true},
     kick:(characterId,reason)=>{const p=peers.get(String(characterId));if(!p)return false;p.ws.close(4001,String(reason||'관리자 접속 종료').slice(0,100));return true},
     kickAccount:(accountId,reason)=>{let n=0;for(const p of peers.values())if(p.playerId===String(accountId)){p.ws.close(4001,String(reason||'관리자 접속 종료').slice(0,100));n++}return n},
-    setChatBan:(accountId,until)=>{for(const p of peers.values())if(p.playerId===String(accountId))p.chatBannedUntil=until||null}
+    setChatBan:(accountId,until)=>{for(const p of peers.values())if(p.playerId===String(accountId))p.chatBannedUntil=until||null},
+    publishEntity:e=>{if(!e?.zoneId||!e?.id)return false;const q={...e,id:String(e.id),zoneId:String(e.zoneId)};entityMap(q.zoneId).set(q.id,q);let sent=false;for(const p of peers.values())if(p.authenticated&&p.zoneId===q.zoneId){send(p,{type:'worldEntities',zoneId:q.zoneId,entities:[q]});sent=true}return sent}
   };
 }
