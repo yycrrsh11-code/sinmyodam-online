@@ -113,9 +113,10 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/revive'){
       if(!defs?.balance)throw err('전투 서버가 준비되지 않았습니다.',503);
-      const operation=async()=>{const tx=await db.connect();let revived=null;
-      try{await tx.query('BEGIN');const row=(await tx.query('SELECT hp,max_hp AS "maxHp" FROM smd_character_runtime WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];if(!row)throw err('서버 생명력 기록이 없습니다.',409);if(Number(row.hp)>0){await tx.query('COMMIT');return {success:true,hp:Number(row.hp),maxHp:Number(row.maxHp),alreadyAlive:true}}const saved=(await tx.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1',[c.id])).rows[0]?.save_data,maxHp=derivePlayerMaxHp(saved,defs)||Number(row.maxHp);await tx.query("UPDATE smd_character_runtime SET hp=$2,max_hp=$3,combat_state='idle',target_id=NULL,updated_at=now() WHERE character_id=$1",[c.id,maxHp,maxHp]);await tx.query('COMMIT');revived={success:true,hp:maxHp,maxHp}}catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}return revived};const revived=worldServer?.withPlayerRevival?await worldServer.withPlayerRevival(c.id,operation):await operation();
-      worldServer?.message(c.id,{type:'playerCombatApplied',characterId:c.id,hp:revived.hp,maxHp:revived.maxHp,damage:0,revived:true});return json(res,200,revived)
+      const operation=async(liveState=null)=>{const tx=await db.connect();let revived=null;
+      try{await tx.query('BEGIN');const row=(await tx.query('SELECT hp,max_hp AS "maxHp" FROM smd_character_runtime WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];if(!row)throw err('서버 생명력 기록이 없습니다.',409);const liveHp=liveState?.hp;if((Number.isFinite(liveHp)?liveHp:Number(row.hp))>0){await tx.query('COMMIT');return {success:true,hp:Number.isFinite(liveHp)?liveHp:Number(row.hp),maxHp:Number(liveState?.maxHp)||Number(row.maxHp),alreadyAlive:true}}const saved=(await tx.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1',[c.id])).rows[0]?.save_data,maxHp=derivePlayerMaxHp(saved,defs)||Number(row.maxHp);await tx.query("UPDATE smd_character_runtime SET hp=$2,max_hp=$3,combat_state='idle',target_id=NULL,updated_at=now() WHERE character_id=$1",[c.id,maxHp,maxHp]);await tx.query('COMMIT');revived={success:true,hp:maxHp,maxHp}}catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}return revived};const revived=worldServer?.withPlayerRevival?await worldServer.withPlayerRevival(c.id,operation):await operation();
+      // The requesting client must execute the original village-return action before applying restored HP.
+      return json(res,200,revived)
     }
     if(u.pathname==='/api/world/save'){
       if(req.method==='GET'){
