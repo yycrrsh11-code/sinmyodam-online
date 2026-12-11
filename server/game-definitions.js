@@ -1,0 +1,35 @@
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+
+function readJsonAfter(source,marker){
+  const markerAt=source.indexOf(marker);if(markerAt<0)throw Error(`게임 정의를 찾을 수 없습니다: ${marker}`);
+  const start=source.indexOf('{',markerAt+marker.length);if(start<0)throw Error(`게임 정의 JSON이 없습니다: ${marker}`);
+  let depth=0,string=false,escape=false;
+  for(let i=start;i<source.length;i++){
+    const c=source[i];
+    if(string){if(escape)escape=false;else if(c==='\\')escape=true;else if(c==='"')string=false;continue}
+    if(c==='"'){string=true;continue}
+    if(c==='{')depth++;
+    else if(c==='}'&&--depth===0)return JSON.parse(source.slice(start,i+1));
+  }
+  throw Error(`게임 정의 JSON이 끝나지 않았습니다: ${marker}`);
+}
+
+export function parseGameDefinitions(source){
+  const content=readJsonAfter(source,'const CONTENT123=');
+  const meta=readJsonAfter(source,'const OFFLINE_META=');
+  const profileMarker='factories["./balance.json"]=(r,m)=>{m.exports=';
+  const balance=readJsonAfter(source,profileMarker);
+  const catalog=readJsonAfter(source,'factories["./catalog.json"]=(r,m)=>{m.exports=');
+  const spawns=(meta.spawns||[]).flatMap(s=>{
+    const p=content.profiles?.[s.monsterId];if(!p||typeof s.id!=='string')return[];
+    return [{id:s.id,zoneId:String(s.region||'field'),monsterId:s.monsterId,name:String(meta.assets?.[s.monsterId]?.name||s.monsterId),x:Number(s.x),y:Number(s.y),respawnMs:Math.max(5000,Math.min(120000,Number(s.respawnMs)||15000))}];
+  }).filter(s=>Number.isFinite(s.x)&&Number.isFinite(s.y));
+  const profiles=Object.entries(content.profiles||{}).map(([id,p])=>({id,hp:Number(p.hp),attack:Number(p.attack),defense:Number(p.defense),risk:Number(p.risk)||0,intervalMs:Math.max(500,Math.min(30000,Number(p.intervalMs)||2400)),rank:String(p.rankV3||'일반'),category:String(p.category||'other')})).filter(p=>Number.isFinite(p.hp)&&p.hp>0&&Number.isFinite(p.attack)&&Number.isFinite(p.defense));
+  return {profiles,spawns,balance,catalog};
+}
+
+export async function loadGameDefinitions(root){
+  const source=await readFile(resolve(root,'client/game.html'),'utf8');
+  return parseGameDefinitions(source);
+}
