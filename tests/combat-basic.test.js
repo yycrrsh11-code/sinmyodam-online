@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis} from '../server/combat-basic.js';
 
-const defs={balance:{statMin:10,statMax:100,statTotal:350,skillMax:100,combatTotal:300,combatSkills:['무술','궁술','도술','신술','요괴술'],actions:{melee:{type:'physical',range:'melee'}},minIntervalMs:700,formula:{melee:1.2,ranged:1.2,magic:1.4,skillBase:.5,skillSlope:.01,hitBase:75,hitStat:.2,critBase:5,critStat:.12,defConstant:300},caps:{crit:50,critDamage:250,baseCritDamage:150,reduction:70,attackSpeed:100}},catalog:{weapons:{test_sword:{group:'blade',action:'melee',training:'무술',range:1.3,intervalMs:900,coefficient:1}}}};
+const defs={balance:{statMin:10,statMax:100,statTotal:350,skillMax:100,combatTotal:300,combatSkills:['무술','궁술','도술','신술','요괴술'],actions:{melee:{type:'physical',range:'melee'}},minIntervalMs:700,formula:{melee:1.2,ranged:1.2,magic:1.4,skillBase:.5,skillSlope:.01,hitBase:75,hitStat:.2,critBase:5,critStat:.12,defConstant:300,pdef:.8,mdefWis:.5,mdefSen:.3,dodgeBase:3,dodgeStat:.15},caps:{crit:50,critDamage:250,baseCritDamage:150,reduction:70,attackSpeed:100}},catalog:{weapons:{test_sword:{group:'blade',action:'melee',training:'무술',range:1.3,intervalMs:900,coefficient:1}}}};
 const save={s:{weapon:'test_sword',stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},skills:{무술:0,궁술:0,도술:0,신술:0,요괴술:0},equipment:{meleeAttack:24}}};
 
 test('server calculates a basic hit from saved stats, weapon and mastery',()=>{const hit=calculateBasicDamage(save,defs,(()=>{const values=[.1,.99];return()=>values.shift()??.99})());assert.equal(hit.hit,true);assert.equal(hit.damage,18);assert.equal(hit.intervalMs,900)});
@@ -11,3 +11,7 @@ test('server rejects out of cap combat snapshots',()=>{const bad=structuredClone
 test('server calculates every proc skill hit using mastery and monster defense',()=>{const skill={id:'double_slash',effect:'damage',attackStat:'melee',scope:'exclusive',weapons:['blade'],coefficient:1.8,hits:3,training:'무술'};const hit=calculateProcDamage(save,skill,defs,15,()=>.1);assert.equal(hit.hits,3);assert.equal(hit.damage,30)});
 
 test('paralysis chance scales linearly to 35% at maximum mastery',()=>{assert.deepEqual(rollParalysis(0,()=>.001),{chance:0,paralyzed:false});assert.deepEqual(rollParalysis(50,()=>.174),{chance:.175,paralyzed:true});assert.deepEqual(rollParalysis(100,()=>.35),{chance:.35,paralyzed:false});assert.deepEqual(rollParalysis(100,()=>.349),{chance:.35,paralyzed:true})});
+
+test('server computes incoming monster damage from saved defense and honors dodge',async()=>{const {calculateMonsterHit}=await import('../server/combat-runtime.js');const m={attack:40,attackType:'physical'};assert.equal(calculateMonsterHit(m,{s:{stats:{VIT:100},equipment:{}}},defs,'none',()=>.99).damage,32);assert.deepEqual(calculateMonsterHit(m,{s:{stats:{VIT:100,SEN:100},equipment:{}}},defs,'dodge',()=>0),{damage:0,dodged:true,blocked:false,attackType:'physical'})});
+
+test('server derives max HP from persisted stats and HP bonuses',async()=>{const {derivePlayerMaxHp}=await import('../server/combat-runtime.js');const snapshot={s:{stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},equipment:{hp:25},combatBonus:{hpPct:.1},lifeBonus:{hp:5,hpPct:.05}}};assert.equal(derivePlayerMaxHp(snapshot,defs),529)});

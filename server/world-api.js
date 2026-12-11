@@ -1,5 +1,6 @@
 import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis} from './combat-basic.js';
+import {derivePlayerMaxHp} from './combat-runtime.js';
 
 const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))};
 const readJson=async(req,maxBytes=32768)=>{let s='';for await(const c of req){s+=c;if(s.length>maxBytes){const e=Error('요청 크기 초과');e.code=413;throw e}}try{return JSON.parse(s||'{}')}catch{const e=Error('JSON 오류');e.code=400;throw e}};
@@ -73,6 +74,12 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         entity={id:row.id,zoneId:row.zoneId,monsterId:row.monsterId,name:row.name,x:Number(row.x),y:Number(row.y),hp,maxHp,deathCount,respawnAt,paralyzedUntil:entityMap.get(String(row.id))?.paralyzedUntil||null};
       }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
       if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);if(result.spirit)worldServer.publishCombatEvent?.(result.zoneId,{id:'fan_spirit',phase:'impact',at:Date.now(),target:{x:Number(row.x),y:Number(row.y)},count:result.spirit.count,perSpiritDamage:result.spirit.perSpiritDamage});return json(res,200,result);
+    }
+    if(req.method==='POST'&&u.pathname==='/api/world/combat/revive'){
+      if(!defs?.balance)throw err('전투 서버가 준비되지 않았습니다.',503);
+      const tx=await db.connect();let revived=null;
+      try{await tx.query('BEGIN');const row=(await tx.query('SELECT hp,max_hp AS "maxHp" FROM smd_character_runtime WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];if(!row)throw err('서버 생명력 기록이 없습니다.',409);if(Number(row.hp)>0)throw err('사망 상태가 아닙니다.',409);const saved=(await tx.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1',[c.id])).rows[0]?.save_data,maxHp=derivePlayerMaxHp(saved,defs)||Number(row.maxHp);await tx.query("UPDATE smd_character_runtime SET hp=$2,max_hp=$3,combat_state='idle',target_id=NULL,updated_at=now() WHERE character_id=$1",[c.id,maxHp,maxHp]);await tx.query('COMMIT');revived={success:true,hp:maxHp,maxHp}}catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
+      worldServer?.message(c.id,{type:'playerCombatApplied',characterId:c.id,hp:revived.hp,maxHp:revived.maxHp,damage:0,revived:true});return json(res,200,revived)
     }
     if(u.pathname==='/api/world/save'){
       if(req.method==='GET'){

@@ -7,6 +7,8 @@ test('server extracts fixed monster stats and spawn coordinates from game data',
   const defs=parseGameDefinitions(source);
   assert.equal(defs.profiles[0].id,'monster_41');
   assert.equal(defs.profiles[0].hp,80);
+  assert.equal(defs.profiles[0].attackType,'physical');
+  assert.equal(defs.profiles[0].attackRange,1.5);
   assert.equal(defs.spawns[0].name,'산토끼');
   assert.equal(defs.spawns[0].zoneId,'forest');
   assert.equal(defs.balance.formula.defConstant,300);

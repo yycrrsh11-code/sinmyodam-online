@@ -1,7 +1,7 @@
 import {WebSocketServer} from 'ws';
 import {hashToken,cookieToken} from '../auth/session.js';
 
-export function attachWorld(server,db){
+export function attachWorld(server,db,getDefinitions=()=>null){
   const wss=new WebSocketServer({noServer:true}),peers=new Map(),entities=new Map();
   const send=(p,m)=>{if(p?.ws.readyState===1)p.ws.send(JSON.stringify(m))};
   const zonePeers=(zone,fn,except)=>{for(const p of peers.values())if(p.authenticated&&p.zoneId===zone&&p.id!==except)fn(p)};
@@ -16,7 +16,7 @@ export function attachWorld(server,db){
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,session));
   });
   wss.on('connection',(ws,session)=>{
-    const id=String(session.characterId),peer={ws,id,playerId:String(session.playerId),characterId:id,name:session.name,zoneId:'field',x:0,y:0,direction:0,authenticated:false,chatBannedUntil:session.chatBannedUntil,connectedAt:Date.now(),state:null,lastStateSave:0,combatWindow:0,combatCount:0,worldSnapshotSent:false};
+    const id=String(session.characterId),peer={ws,id,playerId:String(session.playerId),characterId:id,name:session.name,zoneId:'field',x:0,y:0,direction:0,authenticated:false,chatBannedUntil:session.chatBannedUntil,connectedAt:Date.now(),state:null,lastStateSave:0,combatWindow:0,combatCount:0,worldSnapshotSent:false,enemyCooldowns:new Map(),saveData:null,lastSaveReadAt:0};
     if(peers.has(id)){peers.get(id).ws.close(4009,'duplicate character');peers.delete(id)}peers.set(id,peer);
     const broadcast=(m,zone=peer.zoneId)=>zonePeers(zone,p=>send(p,m),peer.id);
     (async()=>{try{const r=await db.query('SELECT zone_id AS "zoneId",x,y,direction FROM smd_character_presence WHERE character_id=$1',[id]);if(r.rows[0])Object.assign(peer,r.rows[0]);const s=await db.query('SELECT hp,max_hp AS "maxHp",mp,max_mp AS "maxMp",combat_state AS "combatState",target_id AS "targetId" FROM smd_character_runtime WHERE character_id=$1',[id]);if(s.rows[0])peer.state={...s.rows[0],hp:Number(s.rows[0].hp),maxHp:Number(s.rows[0].maxHp),mp:Number(s.rows[0].mp),maxMp:Number(s.rows[0].maxMp)};await db.query(`INSERT INTO smd_character_presence(character_id,account_id,zone_id,x,y,direction,online,connected_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,false,now(),now()) ON CONFLICT(character_id) DO UPDATE SET account_id=EXCLUDED.account_id,zone_id=EXCLUDED.zone_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,connected_at=now(),updated_at=now()`,[id,peer.playerId,peer.zoneId,peer.x,peer.y,peer.direction])}catch{}})();
@@ -42,12 +42,24 @@ export function attachWorld(server,db){
       }
       if(m.type==='partySync'){peer.partyId=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[id])).rows[0]?.party_id||null;send(peer,{type:'partySynced',partyId:peer.partyId});return;}
       if(m.type==='state'&&m.state&&typeof m.state==='object'){
-        const v=m.state,maxHp=Math.max(1,Math.min(100000000,Number(v.maxHp)||1)),maxMp=Math.max(0,Math.min(100000000,Number(v.maxMp)||0));
-        const hp=Math.max(0,Math.min(maxHp,Number(v.hp)||0)),mp=Math.max(0,Math.min(maxMp,Number(v.mp)||0));
-        const combatState=['idle','combat','dead','moving'].includes(v.combatState)?v.combatState:'idle',targetId=typeof v.targetId==='string'?v.targetId.slice(0,100):null;
-        peer.state={hp,maxHp,mp,maxMp,combatState,targetId,updatedAt:Date.now()};
+        const v=m.state,now=Date.now(),reportedMaxHp=Math.max(1,Math.min(100000000,Number(v.maxHp)||1)),maxMp=Math.max(0,Math.min(100000000,Number(v.maxMp)||0)),reportedHp=Math.max(0,Math.min(reportedMaxHp,Number(v.hp)||0));
+        if(now-peer.lastSaveReadAt>=2000){const saved=(await db.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1',[id])).rows[0]?.save_data;if(saved)peer.saveData=saved;peer.lastSaveReadAt=now}
+        const defs=getDefinitions(),derivedMaxHp=derivePlayerMaxHp(peer.saveData,defs);
+        let maxHp=derivedMaxHp|| (peer.state?Math.max(1,Math.min(100000000,Number(peer.state.maxHp)||reportedMaxHp)):reportedMaxHp);
+        let hp=peer.state?Math.min(maxHp,Math.max(0,Number(peer.state.hp)||0)):Math.min(maxHp,reportedHp);
+        const mp=Math.max(0,Math.min(maxMp,Number(v.mp)||0)),combatState=['idle','combat','dead','moving'].includes(v.combatState)?v.combatState:'idle',targetId=typeof v.targetId==='string'?v.targetId.slice(0,100):null,stance=['dodge','block'].includes(v.stance)?v.stance:'none';
+        let incoming=null;if(peer.state&&hp>0&&combatState==='combat'&&targetId&&defs?.balance){
+          const mob=(await db.query(`SELECT e.entity_id AS id,e.x,e.y,t.attack,t.interval_ms AS "intervalMs",t.attack_range AS "attackRange",t.attack_type AS "attackType" FROM smd_world_entities e JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.entity_id=$2 AND e.hp>0`,[peer.zoneId,targetId])).rows[0];
+          if(mob&&Math.hypot(peer.x-Number(mob.x),peer.y-Number(mob.y))<=Number(mob.attackRange||1.5)){
+            const nextAt=peer.enemyCooldowns.get(targetId)||0;
+            if(now>=nextAt){const result=calculateMonsterHit(mob,peer.saveData,defs,stance);peer.enemyCooldowns.set(targetId,now+Math.max(500,Math.min(30000,Number(mob.intervalMs)||2400)));if(!result.error){hp=Math.max(0,hp-result.damage);incoming={attackerId:targetId,damage:result.damage,dodged:result.dodged,blocked:result.blocked,attackType:result.attackType}}}
+          }
+        }
+        peer.state={hp,maxHp,mp,maxMp,combatState:hp<=0?'dead':combatState,targetId,updatedAt:now};
         broadcast({type:'playerState',playerId:peer.playerId,characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,x:peer.x,y:peer.y,direction:peer.direction,state:peer.state});
-        const now=Date.now();if(now-peer.lastStateSave>2000){peer.lastStateSave=now;db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,hp,maxHp,mp,maxMp,combatState,targetId,peer.x,peer.y,peer.direction]).catch(()=>{})}
+        send(peer,{type:'playerCombatApplied',characterId:peer.characterId,hp,maxHp,damage:incoming?.damage||0,...(incoming||{})});
+        if(incoming)zonePeers(peer.zoneId,p=>send(p,{type:'playerCombatEvent',characterId:id,name:peer.name,...incoming,hp,maxHp}),peer.id);
+        if(now-peer.lastStateSave>2000){peer.lastStateSave=now;db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,hp,maxHp,mp,maxMp,peer.state.combatState,targetId,peer.x,peer.y,peer.direction]).catch(()=>{})}
         const room=entityMap(peer.zoneId),delta=[],list=Array.isArray(m.entities)?m.entities.slice(0,160):[];
         for(const e of list){
           if(!e||typeof e.id!=='string'||e.id.length>100||!Number.isFinite(Number(e.x))||!Number.isFinite(Number(e.y)))continue;
@@ -78,7 +90,7 @@ export function attachWorld(server,db){
         const text=m.text.trim().slice(0,300);if(text)broadcast({type:'chat',playerId:peer.playerId,characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,text});
       }
     }catch(e){console.error('world ws message error',e)}});
-    ws.on('close',async()=>{if(peers.get(id)===peer)peers.delete(id);try{await db.query('UPDATE smd_character_presence SET online=false,updated_at=now() WHERE character_id=$1',[id]);if(peer.state)await db.query('UPDATE smd_character_runtime SET updated_at=now() WHERE character_id=$1',[id])}catch{}if(peer.authenticated)zonePeers(peer.zoneId,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId}),peer.id)});
+    ws.on('close',async()=>{if(peers.get(id)===peer)peers.delete(id);try{await db.query('UPDATE smd_character_presence SET online=false,updated_at=now() WHERE character_id=$1',[id]);if(peer.state)await db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,peer.state.hp,peer.state.maxHp,peer.state.mp,peer.state.maxMp,peer.state.combatState,peer.state.targetId,peer.x,peer.y,peer.direction])}catch{}if(peer.authenticated)zonePeers(peer.zoneId,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId}),peer.id)});
   });
   return {
     snapshot:()=>[...peers.values()].filter(p=>p.authenticated).map(p=>({...snapshot(p),type:'presence'})),
