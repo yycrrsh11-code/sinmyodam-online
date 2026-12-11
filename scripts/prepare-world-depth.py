@@ -10,6 +10,7 @@ root = Path(__file__).resolve().parents[1]
 source = Path(sys.argv[1])
 hooks = {
     b"}, OFFLINE_IMAGES={": b"};window.SMD_OFFLINE_META=OFFLINE_META;window.SMD_OFFLINE_CHUNKS=OFFLINE_CHUNKS;const OFFLINE_IMAGES={",
+    b"const anchor=MOTION_ANCHOR39[a.sex],k=85.2/anchor.body*scale,size=320*k;": b"const anchor=MOTION_ANCHOR39[a.sex],fit=a.key.includes('_skill_')?(a.sex===0?1.205:1.161):1,k=85.2/anchor.body*scale*fit,size=320*k;",
     b'let binary=atob(def.data.split(",")[1]),data=Uint8Array.from(binary,ch=>ch.charCodeAt(0)).buffer;buffers.set(key,await ctx.decodeAudioData(data))':
         b'let data;if(def.data.startsWith("data:")){let binary=atob(def.data.split(",")[1]);data=Uint8Array.from(binary,ch=>ch.charCodeAt(0)).buffer}else{let fetcher=window.__smdNativeFetch||fetch;let response=await fetcher(def.data);if(!response.ok)throw Error("audio fetch "+response.status);data=await response.arrayBuffer()}buffers.set(key,await ctx.decodeAudioData(data))',
     b"function worldLoadChunk(cx,cy){if(cx<0||cy<0||cx>=Math.ceil(worldData.width/32)||cy>=Math.ceil(worldData.height/32))return;let key=`${cx}_${cy}`;if(worldChunks.has(key))return;let holder={cx,cy,ground:new Image(),data:null};worldChunks.set(key,holder);holder.ground.src=`/assets/world/chunks/${key}.jpg`;fetch(`/world/chunks/${key}.json`).then(r=>{if(!r.ok)throw Error('chunk');return r.json()}).then(d=>{holder.data=d}).catch(()=>{worldChunks.delete(key)})}":
