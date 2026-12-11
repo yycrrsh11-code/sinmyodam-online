@@ -2,6 +2,10 @@ import { Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
 const replacements = [
+  ['"manual_heal":{"name":"치유 기술서"', '"manual_heal":{"name":"정심경 기술서"'],
+  ['"manual_cleanse":{"name":"정화 기술서"', '"manual_cleanse":{"name":"안토지신주 기술서"'],
+  ['"manual_barrier":{"name":"보호결계 기술서"', '"manual_barrier":{"name":"팔문금사진경 기술서"'],
+  ['"manual_divine_ring":{"name":"강신의 울림 기술서"', '"manual_divine_ring":{"name":"백살제해경 기술서"'],
   ['"id":"soul_ring","name":"영혼의 울림"', '"id":"soul_ring","name":"팔문경"'],
   ['"id":"heal","name":"치유"', '"id":"heal","name":"정심경"'],
   ['"id":"cleanse","name":"축사경"', '"id":"cleanse","name":"안토지신주"'],
