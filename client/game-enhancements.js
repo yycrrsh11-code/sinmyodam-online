@@ -217,6 +217,21 @@
       const characters=await fetchBounded('/api/characters');if(!characters.ok)throw Error('character');const roster=await characters.json();const selected=(roster.characters||[]).find(c=>String(c.id)===String(identity.characterId));if(!selected)throw Error('character');identity.name=selected.name||user.displayName||'모험가';window.__smdSelectedCharacter=selected;window.__smdPlayerCharacterPainted=false;
       activeStage='본편 화면 요소';setProgress(38,'본편 화면 요소를 준비하는 중…');await waitForDocument();
       if(!window.localTest?.state){const weapons=window.creationConfig?.weapons||{},weapon=weapons.test_sword?'test_sword':Object.keys(weapons)[0];if(!weapon)throw Error('local-weapon-config');const createResponse=await window.fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'smd-bootstrap-'+Date.now(),name:selected.name,sex:selected.gender==='female'?1:0,appearance:'default',weapon})});if(!createResponse?.ok){const failure=await createResponse?.json?.().catch(()=>({}));throw Error(failure?.error||'local-character-bootstrap')}window.closeCharacterCreation?.();window.worldRequest?.();}
+      // The legacy page starts /api/state without awaiting it. If entry boot
+      // races that request, worldRequest() may return early while its request
+      // is still pending, so the server entry used to mark the game ready with
+      // no latestView125. The menu then fell back to its misleading localhost
+      // instructions and world/monster state never hydrated. Wait for the
+      // actual state and retry after an in-flight request completes.
+      activeStage='월드 캐릭터 상태';setProgress(48,'캐릭터 상태와 사냥터를 동기화하는 중…');
+      if(typeof window.worldRequest!=='function')throw Error('world-request');
+      const stateDeadline=Date.now()+20000;let nextStateRequest=0,lastStateError=null;
+      while(Date.now()<stateDeadline){
+        if(window.localTest?.state&&window.latestView125?.derived&&window.latestView125?.world)break;
+        if(Date.now()>=nextStateRequest){nextStateRequest=Date.now()+750;try{await window.worldRequest()}catch(e){lastStateError=e;console.warn('Initial world state request failed; retrying',e)}}
+        await new Promise(resolve=>setTimeout(resolve,250));
+      }
+      if(!window.localTest?.state||!window.latestView125?.derived||!window.latestView125?.world){if(lastStateError)console.error('Initial world state unavailable',lastStateError);throw Error('game-state')}
       const genderButton=document.getElementById(selected.gender);if(genderButton&&!genderButton.hidden)genderButton.click();const title=document.querySelector('#top h1');if(title)title.textContent='신묘담 · '+identity.name;
       activeStage='캐릭터 데이터';setProgress(45,'캐릭터 데이터를 준비하는 중…');
       activeStage='월드 위치';try{const presence=await fetchBounded('/api/world/presence',15000);if(presence.ok){const pj=await presence.json();Object.assign(identity,pj.presence||{});}}catch(e){console.warn('Initial presence lookup failed; using local character state',e);}identity.name=currentState().character?.name||identity.name;setProgress(62,'캐릭터 준비 완료 · 월드 연결 중…');
@@ -227,14 +242,14 @@
             const wait=()=>{
               const canvas=document.getElementById('game');
               const surfaceReady=!!canvas&&canvas.clientWidth>0&&canvas.clientHeight>0&&canvas.width>0&&canvas.height>0;
-              const characterReady=!!identity.characterId&&!!window.__smdSelectedCharacter&&!!window.localTest?.state;
+              const characterReady=!!identity.characterId&&!!window.__smdSelectedCharacter&&!!window.localTest?.state&&!!window.latestView125?.derived&&!!window.latestView125?.world;
               const now=performance.now();
               if(surfaceReady&&characterReady){if(now-lastReady>450){readyFrames++;lastReady=now}}else readyFrames=0;
               if(readyFrames>=2){setProgress(100,'게임 화면과 캐릭터가 표시되었습니다');finished=true;setTimeout(()=>{if(loading){loading.style.opacity='0';setTimeout(()=>loading.remove(),380)}},280);return;}
-              if(!timedOut&&now-renderStarted>60000){const detail=!canvas?'본편 게임 화면을 아직 불러오는 중입니다. 모바일 기기에서 첫 로딩은 시간이 더 걸릴 수 있습니다.':!identity.characterId||!window.__smdSelectedCharacter?'서버 캐릭터 확인이 끝나지 않았습니다. 다시 로그인해 주세요.':!window.localTest?.state?'본편 캐릭터 상태를 준비하지 못했습니다. 새로고침해 주세요.':'게임 화면 크기를 확인하지 못했습니다. 재시도하거나 새로고침해 주세요.';failNotice(detail)}
+              if(!timedOut&&now-renderStarted>60000){const detail=!canvas?'본편 게임 화면을 아직 불러오는 중입니다. 모바일 기기에서 첫 로딩은 시간이 더 걸릴 수 있습니다.':!identity.characterId||!window.__smdSelectedCharacter?'서버 캐릭터 확인이 끝나지 않았습니다. 다시 로그인해 주세요.':!window.localTest?.state||!window.latestView125?.derived||!window.latestView125?.world?'서버 캐릭터와 월드 상태를 준비하지 못했습니다. 다시 시도해 주세요.':'게임 화면 크기를 확인하지 못했습니다. 재시도하거나 새로고침해 주세요.';failNotice(detail)}
               requestAnimationFrame(wait)
             };wait();;
-    }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?activeStage+' 응답이 늦어지고 있습니다. 연결을 다시 시도해 주세요.':e.message.startsWith('status-http-')?'서버 상태 API가 HTTP '+e.message.slice(12)+' 오류를 반환했습니다. 다시 시도해 주세요.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':e.message==='v64-dom-timeout'?'본편 화면을 60초 안에 준비하지 못했습니다. 새로고침해 주세요.':e.message==='session-response-invalid'?'로그인 세션 응답 형식이 잘못되었습니다. 최신 게임 화면으로 새로고침해 주세요.':e.message.startsWith('session-http-')?'로그인 세션 API가 HTTP '+e.message.slice(13)+' 오류를 반환했습니다. 재시도를 눌러 다시 확인해 주세요.':e.message==='unauthenticated'?'로그인 세션이 없습니다. 로그인 화면에서 다시 로그인해 주세요.':e.message==='unselected'?'로그인 세션에 선택한 캐릭터가 없습니다. 캐릭터를 선택한 뒤 입장해 주세요.':e.message==='character'?'캐릭터 목록을 확인하지 못했습니다. 재시도해 주세요.':'서버 연결이 지연되고 있습니다. 현재 단계: '+activeStage+'. 재시도해 주세요.';if(retryEl){needsReload=e.message==='v64-dom-timeout';retryEl.textContent=needsLogin?'로그인으로 이동':needsReload?'본편 새로고침':'다시 시도';}setProgress(Math.max(percent,12),detail);failNotice(detail+' (현재 '+Math.max(percent,12)+'%)');}
+    }catch(e){console.error('Game entry preparation failed',e);const detail=e.name==='TimeoutError'?activeStage+' 응답이 늦어지고 있습니다. 연결을 다시 시도해 주세요.':e.message.startsWith('status-http-')?'서버 상태 API가 HTTP '+e.message.slice(12)+' 오류를 반환했습니다. 다시 시도해 주세요.':e.message==='world'?'월드 서버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.':e.message==='game-state'?'서버 캐릭터 상태를 받지 못했습니다. 잠시 후 다시 시도해 주세요.':e.message==='world-request'?'본편 월드 요청 기능을 불러오지 못했습니다. 새로고침해 주세요.':e.message==='v64-dom-timeout'?'본편 화면을 60초 안에 준비하지 못했습니다. 새로고침해 주세요.':e.message==='session-response-invalid'?'로그인 세션 응답 형식이 잘못되었습니다. 최신 게임 화면으로 새로고침해 주세요.':e.message.startsWith('session-http-')?'로그인 세션 API가 HTTP '+e.message.slice(13)+' 오류를 반환했습니다. 재시도를 눌러 다시 확인해 주세요.':e.message==='unauthenticated'?'로그인 세션이 없습니다. 로그인 화면에서 다시 로그인해 주세요.':e.message==='unselected'?'로그인 세션에 선택한 캐릭터가 없습니다. 캐릭터를 선택한 뒤 입장해 주세요.':e.message==='character'?'캐릭터 목록을 확인하지 못했습니다. 재시도해 주세요.':'서버 연결이 지연되고 있습니다. 현재 단계: '+activeStage+'. 재시도해 주세요.';if(retryEl){needsReload=e.message==='v64-dom-timeout';retryEl.textContent=needsLogin?'로그인으로 이동':needsReload?'본편 새로고침':'다시 시도';}setProgress(Math.max(percent,12),detail);failNotice(detail+' (현재 '+Math.max(percent,12)+'%)');}
     finally{booting=false;}
   }
   boot();
