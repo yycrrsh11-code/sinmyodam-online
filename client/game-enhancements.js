@@ -64,7 +64,7 @@
   };
   const zone = () => {
     const s = currentState();
-    const candidates=[s.zoneId,s.world?.zoneId,s.world?.region?.id,s.world?.region,s.region?.id,s.region];return (candidates.find(x=>typeof x==='string'&&x.trim()&&x!=='field')||'field').slice(0,64);
+    const candidates=[window.__smdRegionAt?.(),s.world?.yoki?.region?.id,s.world?.yoki?.regionId,s.world?.regionId,s.zoneId,s.world?.zoneId,s.world?.region?.id,s.world?.region,s.region?.id,s.region];return (candidates.find(x=>typeof x==='string'&&x.trim()&&x!=='field')||'field').slice(0,64);
   };
   window.__smdCurrentZone=zone;window.__smdCurrentPosition=position;
   const identity = {playerId:null,characterId:null,name:'모험가',zoneId:'field'};

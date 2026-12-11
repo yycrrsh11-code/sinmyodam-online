@@ -16,7 +16,7 @@ python3 - <<'PY'
 from pathlib import Path
 import re
 s=Path('client/game.html').read_text(encoding='utf-8')
-for label, marker, before, after in [('hunt','btn.onclick=()=>hunt?stop():window.huntSettings125.open(start);',2800,350),('basic',"kind:'basic'",300,400),('action','function action(q)',0,1800)]:
+for label, marker, before, after in [('hunt','btn.onclick=()=>hunt?stop():window.huntSettings125.open(start);',1000,6500),('basic',"kind:'basic'",300,400),('action','function action(q)',0,1800)]:
     i=s.find(marker)
     if i<0:
         print('SMD compatibility',label,'marker not found');continue

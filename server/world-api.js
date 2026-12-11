@@ -33,7 +33,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         if(state.zone_id==='village')throw err('마을 안전 구역에서는 공격할 수 없습니다.',409);
         const row=(await tx.query(`SELECT e.zone_id AS "zoneId",e.entity_id AS id,e.monster_id AS "monsterId",e.name,e.x,e.y,e.hp,e.max_hp AS "maxHp",e.death_count AS "deathCount",EXTRACT(EPOCH FROM e.respawn_at)*1000 AS "respawnAt",EXTRACT(EPOCH FROM e.paralyzed_until)*1000 AS "paralyzedUntil",sp.respawn_ms AS "respawnMs",t.max_hp AS "templateMaxHp",t.defense
           FROM smd_world_entities e JOIN smd_world_monster_spawns sp ON sp.zone_id=e.zone_id AND sp.entity_id=e.entity_id JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.entity_id=$2 FOR UPDATE OF e`,[state.zone_id,targetId])).rows[0];
-        if(!row)throw err('공격 대상을 찾을 수 없습니다.',404);
+        if(!row){console.warn('Combat target not found in zone',state.zone_id,targetId);throw err('공격 대상을 찾을 수 없습니다.',404)}
         const weapon=defs.catalog.weapons?.[saved.save_data.s?.weapon];if(!weapon)throw err('장착 무기를 확인할 수 없습니다.',409);
         if(Math.hypot(Number(state.x)-Number(row.x),Number(state.y)-Number(row.y))>Number(weapon.range))throw err('공격 사거리를 벗어났습니다.',409);
         const calc=calculateBasicDamage(saved.save_data,defs);if(calc.error)throw err('캐릭터 전투 수치를 확인할 수 없습니다.',409);
