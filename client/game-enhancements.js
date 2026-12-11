@@ -91,7 +91,7 @@
 
   const environmentBadge=document.createElement('div');
   environmentBadge.id='smd-environment-badge';
-  environmentBadge.style.cssText='position:fixed;z-index:9;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);padding:5px 10px;border:1px solid #b99a5c;border-radius:999px;background:#101916d9;color:#f1dfba;font:600 11px system-ui,sans-serif;letter-spacing:.04em;pointer-events:none;white-space:nowrap;box-shadow:0 2px 8px #0006';
+  environmentBadge.style.cssText='position:fixed;z-index:8;top:calc(env(safe-area-inset-top) + 4px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:2px 7px;border:1px solid #b99a5c;border-radius:999px;background:#101916c9;color:#f1dfba;font:600 9px system-ui,sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 1px 4px #0005';
   document.body.append(environmentBadge);
   const smdEnvironment=(()=>{
     const cycleMs=60*60*1000,dayMs=40*60*1000,weatherMs=12*60*1000;
@@ -115,7 +115,7 @@
     }
     function paintWorld(ctx,now=performance.now()){
       if(!ctx?.canvas)return;const st=state(),w=ctx.canvas.width,h=ctx.canvas.height;
-      environmentBadge.textContent=(st.night?'밤':'낮')+' · '+st.weather;
+      const weatherGlyph=['☀','☂','霧','風','❄'][st.weatherIndex];environmentBadge.innerHTML='<span aria-hidden="true">'+(st.night?'☾':'☼')+'</span><span>'+(st.night?'밤':'낮')+'</span><i>·</i><span aria-hidden="true">'+weatherGlyph+'</span><span>'+st.weather+'</span>';
       ctx.save();ctx.setTransform(1,0,0,1,0,0);
       if(st.blend>.001){ctx.fillStyle='rgba(12,19,48,'+(0.30*st.blend)+')';ctx.fillRect(0,0,w,h);const glow=ctx.createRadialGradient(w*.53,h*.49,0,w*.53,h*.49,Math.min(w,h)*.52);glow.addColorStop(0,'rgba(56,70,111,'+(.16*st.blend)+')');glow.addColorStop(1,'rgba(15,21,48,0)');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h)}else{ctx.fillStyle='rgba(238,195,123,.035)';ctx.fillRect(0,0,w,h)}
       const phase=now/1000;
@@ -176,11 +176,24 @@
   const tameObserver=new MutationObserver(()=>{const recent=performance.now()-(window.__smdLastTameClick||0)<1500;document.querySelectorAll('#tameAction32,.tame32,[data-tame-error]').forEach(el=>{if(!recent&&/슬롯|가득|불가능|이미 데리고/.test(el.textContent||''))el.hidden=true;});});
   tameObserver.observe(document.body,{subtree:true,childList:true,characterData:true});
 
-  const icons={
-    '생활/제작':'/assets/icons/life-craft.svg','연단':'/assets/icons/elixir.svg','동행 펫':'/assets/icons/pet.svg','조련 동물':'/assets/icons/taming.svg'
-  };
-  function applyIcons(){document.querySelectorAll('.menuGrid115 button,button[data-open]').forEach(b=>{const label=[...b.childNodes].map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();const key=Object.keys(icons).find(k=>label.includes(k)||b.dataset.open===k);if(!key||b.querySelector('img.smd-menu-icon'))return;const img=document.createElement('img');img.className='smd-menu-icon';img.src=icons[key];img.alt='';img.style.cssText='width:44px;height:44px;object-fit:contain;display:block';b.prepend(img);});}
-  new MutationObserver(applyIcons).observe(document.body,{subtree:true,childList:true}); applyIcons();
+  // Replace the artwork in each native menu tile. Do not prepend a second icon:
+  // that caused overlapping artwork on mobile.
+  window.uxIcons3=Object.freeze({
+    stat:'/assets/ui-icons/character.webp', gear:'/assets/ui-icons/equipment.webp',
+    bag:'/assets/ui-icons/bag.webp', tech:'/assets/ui-icons/technique.webp',
+    combat:'/assets/ui-icons/combat-training.webp', life:'/assets/ui-icons/life-training.webp',
+    work:'/assets/ui-icons/life.webp', elixir52:'/assets/ui-icons/elixir.webp',
+    pet:'/assets/ui-icons/companion.webp', taming32:'/assets/ui-icons/taming.webp',
+    codex:'/assets/ui-icons/bestiary.webp', map:'/assets/ui-icons/world-map.webp',
+    residents:'/assets/ui-icons/residents.webp', party63:'/assets/ui-icons/party.webp'
+  });
+  const iconStyle=document.createElement('style');
+  iconStyle.textContent='#paper .menuGrid115 button .menuArt115{width:34px!important;height:34px!important;object-fit:contain} @media(max-width:600px){#paper .menuGrid115 button .menuArt115{width:30px!important;height:30px!important}}';
+  document.head.append(iconStyle);
+  const menuIconObserver=new MutationObserver(()=>{const img=document.querySelector('.menuGrid115 .menuArt115[src*="e97ea57ccf2055e5898befee9bb486bd291c103dcb83ac7b8e1ef32ad85c2af0"]');if(img&&img.getAttribute('src')?.includes('e97ea57ccf2055e5898befee9bb486bd291c103dcb83ac7b8e1ef32ad85c2af0'))img.src=window.uxIcons3.party63;});
+  menuIconObserver.observe(document.documentElement,{subtree:true,childList:true});
+  const gourdTameGate=setInterval(()=>{const button=document.getElementById('tameAction32');if(!button)return;const state=window.localTest?.state;button.hidden=state?.weapon!=='test_gourd';},250);
+  window.addEventListener('beforeunload',()=>{clearInterval(gourdTameGate);menuIconObserver.disconnect()},{once:true});
 
   async function boot(){
     if(booting||finished)return;
