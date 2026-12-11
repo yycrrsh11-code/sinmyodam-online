@@ -2,7 +2,7 @@ import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
 
-const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))};
+const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data));return true};
 const readJson=async(req,maxBytes=32768)=>{let s='';for await(const c of req){s+=c;if(s.length>maxBytes){const e=Error('요청 크기 초과');e.code=413;throw e}}try{return JSON.parse(s||'{}')}catch{const e=Error('JSON 오류');e.code=400;throw e}};
 const cookie=(req,name='smd_session')=>new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie||'')?.[1]||null;
 async function user(db,req){const t=cookie(req);if(!t)return null;const r=await db.query('SELECT s.account_id,s.selected_character,a.email FROM smd_sessions s JOIN smd_accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())',[hashToken(t)]);return r.rows[0]||null}
