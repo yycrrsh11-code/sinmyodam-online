@@ -35,6 +35,20 @@ export function mitigateBasicDamage(raw,defense,balance){
   return Math.max(1,Math.round(raw*(1-clamp(d/(d+Number(f.defConstant)),0,c.reduction/100))));
 }
 
+// Approved weapon passives; rolls are performed only on confirmed basic hits.
+export function rollWeaponPassive(group,mastery,rng=Math.random){
+  const m=clamp(Number(mastery)||0,0,100)/100;
+  if(group==='fan'){
+    if(rng()>=.07+.08*m)return null;
+    return {id:'fan_spirit',count:1+Math.floor(rng()*5),multiplier:.10+.05*m,cooldownMs:5000+Math.floor(rng()*3001)};
+  }
+  if(group==='bow'){
+    if(rng()>=.08+.12*m)return null;
+    return {id:'bow_weakness',multiplier:1.3,cooldownMs:10000};
+  }
+  return null;
+}
+
 export function rollParalysis(mastery,rng=Math.random){
   const level=clamp(Number(mastery)||0,0,100),chance=.35*level/100;
   return {chance,paralyzed:rng()<chance};
