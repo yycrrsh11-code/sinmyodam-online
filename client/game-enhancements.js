@@ -59,7 +59,7 @@
   const currentState = () => window.latestView125 || {};
   const position = () => {
     const s = currentState();
-    const p = window.localTest?.state?.life?.pos || s.life?.pos || s.world?.pos || (Number.isFinite(s.x) && Number.isFinite(s.y) ? {x:s.x,y:s.y} : null);
+    const p = window.__smdRenderPosition?.() || window.localTest?.state?.life?.pos || s.life?.pos || s.world?.pos || (Number.isFinite(s.x) && Number.isFinite(s.y) ? {x:s.x,y:s.y} : null);
     return {x:Number(p?.x)||0,y:Number(p?.y)||0,direction:Number.isInteger(p?.dir)?p.dir:(Number.isInteger(p?.direction)?p.direction:0)};
   };
   const zone = () => {
