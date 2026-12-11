@@ -46,11 +46,11 @@ export function attachWorld(server,db,getDefinitions=()=>null){
       }
       if(m.type==='partySync'){peer.partyId=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[id])).rows[0]?.party_id||null;send(peer,{type:'partySynced',partyId:peer.partyId});return;}
       if(m.type==='state'&&m.state&&typeof m.state==='object'){
-        const room=entityMap(peer.zoneId),delta=[],assignments=[],list=Array.isArray(m.entities)?m.entities.slice(0,Math.max(1,room.size)):[];
+        const movementNow=Date.now(),room=entityMap(peer.zoneId),delta=[],assignments=[],list=Array.isArray(m.entities)?m.entities.slice(0,Math.max(1,room.size)):[];
         for(const e of list){
           if(!e||typeof e.id!=='string'||e.id.length>100||!Number.isFinite(Number(e.x))||!Number.isFinite(Number(e.y)))continue;
           const q=room.get(e.id);if(!q)continue;
-          if(q.hp>0&&(q.controllerId===id||!peers.get(q.controllerId)?.authenticated||peers.get(q.controllerId)?.zoneId!==peer.zoneId)){const newController=q.controllerId!==id;q.controllerId=id;if(Math.hypot(q.x-Number(e.x),q.y-Number(e.y))>.05||newController){q.x=Number(e.x);q.y=Number(e.y);q.updatedAt=now;delta.push({...q});if(newController)assignments.push({id:q.id,controllerId:id})}}
+          if(q.hp>0&&(q.controllerId===id||!peers.get(q.controllerId)?.authenticated||peers.get(q.controllerId)?.zoneId!==peer.zoneId)){const newController=q.controllerId!==id;q.controllerId=id;if(Math.hypot(q.x-Number(e.x),q.y-Number(e.y))>.05||newController){q.x=Number(e.x);q.y=Number(e.y);q.updatedAt=movementNow;delta.push({...q});if(newController)assignments.push({id:q.id,controllerId:id})}}
         }
         if(delta.length){const zone=peer.zoneId;db.query(`UPDATE smd_world_entities e SET x=v.x,y=v.y,updated_at=now() FROM jsonb_to_recordset($2::jsonb) AS v(id text,x double precision,y double precision) WHERE e.zone_id=$1 AND e.entity_id=v.id AND e.hp>0`,[zone,JSON.stringify(delta.map(({id,x,y})=>({id,x,y})))]).catch(e=>console.warn('world movement persist failed',e.code||e.name));broadcast({type:'worldEntities',zoneId:zone,entities:delta});if(assignments.length)send(peer,{type:'worldEntities',zoneId:zone,entities:assignments})}
         if(peer.reviving||peer.stateTask)return;const task=(async()=>{
