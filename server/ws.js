@@ -1,5 +1,6 @@
 import {WebSocketServer} from 'ws';
 import {hashToken,cookieToken} from '../auth/session.js';
+import {calculateMonsterHit,deriveHpRegenPerSecond,derivePlayerMaxHp} from './combat-runtime.js';
 
 export function attachWorld(server,db,getDefinitions=()=>null){
   const wss=new WebSocketServer({noServer:true}),peers=new Map(),entities=new Map();
