@@ -6,6 +6,7 @@
   const root = document.documentElement;
   // Capture the browser fetch before the legacy V64 page scripts initialize; some old game helpers replace window.fetch with a JSON-only wrapper that has no Response.status/ok fields.
   const nativeFetch = window.fetch.bind(window);
+  window.__smdNativeFetch = nativeFetch;
   const loading = document.getElementById('smd-entry-loading');
   const stageEl = loading?.querySelector('.smd-entry-stage');
   const percentEl = loading?.querySelector('.smd-entry-percent');
