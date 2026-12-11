@@ -16,3 +16,4 @@ CREATE TABLE IF NOT EXISTS smd_character_skill_cooldowns (
   next_at timestamptz NOT NULL,
   PRIMARY KEY(character_id,skill_id)
 );
+ALTER TABLE smd_world_entities ADD COLUMN IF NOT EXISTS paralyzed_until timestamptz;

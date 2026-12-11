@@ -27,6 +27,11 @@ export function mitigateBasicDamage(raw,defense,balance){
   return Math.max(1,Math.round(raw*(1-clamp(d/(d+Number(f.defConstant)),0,c.reduction/100))));
 }
 
+export function rollParalysis(mastery,rng=Math.random){
+  const level=clamp(Number(mastery)||0,0,100),chance=.35*level/100;
+  return {chance,paralyzed:rng()<chance};
+}
+
 export function calculateProcDamage(save,skill,defs,defense=0,rng=Math.random){
   const s=save?.s,balance=defs.balance,weapon=defs.catalog?.weapons?.[s?.weapon];
   if(!s||!weapon||skill?.effect!=='damage'||!Number.isFinite(Number(skill.coefficient)))return{error:'skill'};

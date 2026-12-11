@@ -29,7 +29,7 @@ export function attachWorld(server,db){
         await db.query('UPDATE smd_character_presence SET zone_id=$1,online=true,connected_at=now(),updated_at=now() WHERE character_id=$2',[peer.zoneId,id]);
         send(peer,{type:'ready',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId,x:peer.x,y:peer.y,direction:peer.direction,state:peer.state});
         for(const other of peers.values())if(other!==peer&&other.authenticated&&other.zoneId===peer.zoneId)send(peer,{type:'join',...snapshot(other)});
-        if(!entities.has(peer.zoneId)){try{const r=await db.query('SELECT entity_id AS id,monster_id AS "monsterId",name,x,y,hp,max_hp AS "maxHp",death_count AS "deathCount",EXTRACT(EPOCH FROM respawn_at)*1000 AS "respawnAt" FROM smd_world_entities WHERE zone_id=$1 AND (hp>0 OR respawn_at>now())',[peer.zoneId]);const em=entityMap(peer.zoneId);for(const q of r.rows)em.set(String(q.id),{...q,x:Number(q.x),y:Number(q.y),hp:Number(q.hp),maxHp:Number(q.maxHp),deathCount:Number(q.deathCount)||0,respawnAt:Number(q.respawnAt)||0,region:peer.zoneId})}catch{}}
+        if(!entities.has(peer.zoneId)){try{const r=await db.query('SELECT entity_id AS id,monster_id AS "monsterId",name,x,y,hp,max_hp AS "maxHp",death_count AS "deathCount",EXTRACT(EPOCH FROM respawn_at)*1000 AS "respawnAt",EXTRACT(EPOCH FROM paralyzed_until)*1000 AS "paralyzedUntil" FROM smd_world_entities WHERE zone_id=$1 AND (hp>0 OR respawn_at>now())',[peer.zoneId]);const em=entityMap(peer.zoneId);for(const q of r.rows)em.set(String(q.id),{...q,x:Number(q.x),y:Number(q.y),hp:Number(q.hp),maxHp:Number(q.maxHp),deathCount:Number(q.deathCount)||0,respawnAt:Number(q.respawnAt)||0,paralyzedUntil:Number(q.paralyzedUntil)||0,region:peer.zoneId})}catch{}}
         send(peer,{type:'worldSnapshot',zoneId:peer.zoneId,entities:[...entityMap(peer.zoneId).values()]});peer.worldSnapshotSent=true;
         broadcast({type:'join',...snapshot(peer)});return;
       }
@@ -87,6 +87,7 @@ export function attachWorld(server,db){
     kick:(characterId,reason)=>{const p=peers.get(String(characterId));if(!p)return false;p.ws.close(4001,String(reason||'관리자 접속 종료').slice(0,100));return true},
     kickAccount:(accountId,reason)=>{let n=0;for(const p of peers.values())if(p.playerId===String(accountId)){p.ws.close(4001,String(reason||'관리자 접속 종료').slice(0,100));n++}return n},
     setChatBan:(accountId,until)=>{for(const p of peers.values())if(p.playerId===String(accountId))p.chatBannedUntil=until||null},
-    publishEntity:e=>{if(!e?.zoneId||!e?.id)return false;const q={...e,id:String(e.id),zoneId:String(e.zoneId)};entityMap(q.zoneId).set(q.id,q);let sent=false;for(const p of peers.values())if(p.authenticated&&p.zoneId===q.zoneId){send(p,{type:'worldEntities',zoneId:q.zoneId,entities:[q]});sent=true}return sent}
+    publishEntity:e=>{if(!e?.zoneId||!e?.id)return false;const q={...e,id:String(e.id),zoneId:String(e.zoneId)};entityMap(q.zoneId).set(q.id,q);let sent=false;for(const p of peers.values())if(p.authenticated&&p.zoneId===q.zoneId){send(p,{type:'worldEntities',zoneId:q.zoneId,entities:[q]});sent=true}return sent},
+    publishCombatEvent:(zoneId,event)=>{if(!zoneId||!event)return 0;let n=0;for(const p of peers.values())if(p.authenticated&&p.zoneId===String(zoneId)){send(p,{type:'combatEvent',characterId:null,event});n++}return n}
   };
 }

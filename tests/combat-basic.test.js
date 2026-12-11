@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage} from '../server/combat-basic.js';
+import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis} from '../server/combat-basic.js';
 
 const defs={balance:{statMin:10,statMax:100,statTotal:350,skillMax:100,combatTotal:300,combatSkills:['무술','궁술','도술','신술','요괴술'],actions:{melee:{type:'physical',range:'melee'}},minIntervalMs:700,formula:{melee:1.2,ranged:1.2,magic:1.4,skillBase:.5,skillSlope:.01,hitBase:75,hitStat:.2,critBase:5,critStat:.12,defConstant:300},caps:{crit:50,critDamage:250,baseCritDamage:150,reduction:70,attackSpeed:100}},catalog:{weapons:{test_sword:{group:'blade',action:'melee',training:'무술',range:1.3,intervalMs:900,coefficient:1}}}};
 const save={s:{weapon:'test_sword',stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},skills:{무술:0,궁술:0,도술:0,신술:0,요괴술:0},equipment:{meleeAttack:24}}};
@@ -9,3 +9,5 @@ test('server calculates a basic hit from saved stats, weapon and mastery',()=>{c
 test('server applies the shared defense formula and reduction cap',()=>{assert.equal(mitigateBasicDamage(18,15,defs.balance),17);assert.equal(mitigateBasicDamage(100,100000,defs.balance),30)});
 test('server rejects out of cap combat snapshots',()=>{const bad=structuredClone(save);bad.s.stats.STR=101;assert.equal(calculateBasicDamage(bad,defs).error,'stats')});
 test('server calculates every proc skill hit using mastery and monster defense',()=>{const skill={id:'double_slash',effect:'damage',attackStat:'melee',scope:'exclusive',weapons:['blade'],coefficient:1.8,hits:3,training:'무술'};const hit=calculateProcDamage(save,skill,defs,15,()=>.1);assert.equal(hit.hits,3);assert.equal(hit.damage,30)});
+
+test('paralysis chance scales linearly to 35% at maximum mastery',()=>{assert.deepEqual(rollParalysis(0,()=>.001),{chance:0,paralyzed:false});assert.deepEqual(rollParalysis(50,()=>.174),{chance:.175,paralyzed:true});assert.deepEqual(rollParalysis(100,()=>.35),{chance:.35,paralyzed:false});assert.deepEqual(rollParalysis(100,()=>.349),{chance:.35,paralyzed:true})});
