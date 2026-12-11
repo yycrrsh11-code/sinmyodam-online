@@ -1,5 +1,12 @@
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 
+// Apply only the approved, time-limited archer effect magnitude.
+export function archerEffect(save,key,now=Date.now()){
+  const source=key==='hit'?'focus':key==='dodge'?'swift':null;
+  const e=save?.s?.effects?.[key];
+  return source&&e?.source34===source&&Number.isFinite(e.until)&&e.until>now&&e.until<=now+20000&&Number(e.amount)===10?10:0;
+}
+
 export function calculateBasicDamage(save,defs,rng=Math.random){
   const s=save?.s,weapon=defs.catalog?.weapons?.[s?.weapon],balance=defs.balance;
   if(!s||!weapon||!balance?.formula||!balance?.caps)return{error:'weapon'};
@@ -12,14 +19,15 @@ export function calculateBasicDamage(save,defs,rng=Math.random){
   const attack=stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(e.attack||0)+(e.weaponPhysical||0)+(magic?(e.magic||0)+(e.weaponMagic||0):(ranged?(e.rangedAttack||0):(e.meleeAttack||0)));
   if(!Number.isFinite(attack)||attack<=0)return{error:'attack'};
   const skillPower=Math.max(.1,Number(f.skillBase)+Number(skills[weapon.training]||0)*Number(f.skillSlope));
-  const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(e.hit||0)+(magic?(e.mhit||0):(e.phit||0)),0,100);
+  const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(e.hit||0)+(magic?(e.mhit||0):(e.phit||0))+archerEffect(save,'hit'),0,100);
   const critChance=clamp(Number(f.critBase)+stats[magic?'SPI':'SEN']*Number(f.critStat)+(magic?(e.mcrit||0):(e.pcrit||0)),0,c.crit);
   const critDamage=clamp(Number(c.baseCritDamage)+(e.critDamage||0),0,c.critDamage)/100;
   const defense=0; // Filled from the server-owned monster template by the attack handler.
   const weaponBonus=1+(e.weaponDamage||0)+(magic?(e.magicDamage||0):0)+(e.directDamage||0);
-  if(rng()*100>=accuracy)return{hit:false,damage:0,crit:false,intervalMs:weapon.intervalMs};
+  const intervalMs=Math.max(balance.minIntervalMs,Number(weapon.intervalMs)/(1+clamp(e.attackSpeed||0,0,c.attackSpeed)/100));
+  if(rng()*100>=accuracy)return{hit:false,damage:0,crit:false,intervalMs};
   const crit=rng()*100<critChance,critical=crit?critDamage:1;
-  return{hit:true,damage:Math.max(1,Math.round(attack*Number(weapon.coefficient||1)*skillPower*weaponBonus*critical)),crit,accuracy,critChance,intervalMs:Math.max(balance.minIntervalMs,Number(weapon.intervalMs)/(1+clamp(e.attackSpeed||0,0,c.attackSpeed)/100)),defense};
+  return{hit:true,damage:Math.max(1,Math.round(attack*Number(weapon.coefficient||1)*skillPower*weaponBonus*critical)),crit,accuracy,critChance,intervalMs,defense};
 }
 
 export function mitigateBasicDamage(raw,defense,balance){
@@ -41,7 +49,7 @@ export function calculateProcDamage(save,skill,defs,defense=0,rng=Math.random){
   if(Array.isArray(skill.weapons)&&skill.weapons.length&&!skill.weapons.includes(weapon.group))return{error:'weapon'};
   const f=balance.formula,c=balance.caps,atk=stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(Number(e.attack)||0)+(Number(e.weaponPhysical)||0)+(magic?(Number(e.magic)||0)+(Number(e.weaponMagic)||0):(ranged?(Number(e.rangedAttack)||0):(Number(e.meleeAttack)||0)));
   const bonus=1+(skill.scope==='exclusive'?(Number(e.weaponDamage)||0):0)+(magic?(Number(e.magicDamage)||0):0)+(Number(e.directDamage)||0);
-  const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(Number(e.hit)||0)+(magic?(Number(e.mhit)||0):(Number(e.phit)||0)),0,100);
+  const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(Number(e.hit)||0)+(magic?(Number(e.mhit)||0):(Number(e.phit)||0))+archerEffect(save,'hit'),0,100);
   const critChance=clamp(Number(f.critBase)+stats[magic?'SPI':'SEN']*Number(f.critStat)+(magic?(Number(e.mcrit)||0):(Number(e.pcrit)||0)),0,c.crit);
   const critDamage=clamp(Number(c.baseCritDamage)+(Number(e.critDamage)||0),0,c.critDamage)/100;
   const skillPower=Math.max(.1,Number(f.skillBase)+training*Number(f.skillSlope)),masteryMultiplier=1+mastery*Number(f.masterySlope??.002),fit=1;

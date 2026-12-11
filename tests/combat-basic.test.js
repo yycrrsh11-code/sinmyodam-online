@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis} from '../server/combat-basic.js';
+import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,archerEffect} from '../server/combat-basic.js';
 
 const defs={balance:{statMin:10,statMax:100,statTotal:350,skillMax:100,combatTotal:300,combatSkills:['무술','궁술','도술','신술','요괴술'],actions:{melee:{type:'physical',range:'melee'}},minIntervalMs:700,formula:{melee:1.2,ranged:1.2,magic:1.4,skillBase:.5,skillSlope:.01,hitBase:75,hitStat:.2,critBase:5,critStat:.12,defConstant:300,pdef:.8,mdefWis:.5,mdefSen:.3,dodgeBase:3,dodgeStat:.15,regenBase:.5,regenWis:.04},caps:{crit:50,critDamage:250,baseCritDamage:150,reduction:70,attackSpeed:100}},catalog:{weapons:{test_sword:{group:'blade',action:'melee',training:'무술',range:1.3,intervalMs:900,coefficient:1}}}};
 const save={s:{weapon:'test_sword',stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},skills:{무술:0,궁술:0,도술:0,신술:0,요괴술:0},equipment:{meleeAttack:24}}};
@@ -17,3 +17,8 @@ test('server computes incoming monster damage from saved defense and honors dodg
 test('server derives max HP from persisted stats and HP bonuses',async()=>{const {derivePlayerMaxHp}=await import('../server/combat-runtime.js');const snapshot={s:{stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},equipment:{hp:25},combatBonus:{hpPct:.1},lifeBonus:{hp:5,hpPct:.05}}};assert.equal(derivePlayerMaxHp(snapshot,defs),529)});
 
 test('HP regeneration is computed server-side from persisted regeneration bonuses',async()=>{const {deriveHpRegenPerSecond}=await import('../server/combat-runtime.js');const snapshot={s:{stats:{VIT:50},equipment:{hpRegenPctV31:.1},engaged:true,combatBonus:{combatRegenV32:.2}}};assert.equal(deriveHpRegenPerSecond(snapshot,defs),.75)});
+
+
+test('focus increases hit chance only while its approved effect is active',()=>{const x=structuredClone(save);x.s.effects={hit:{source34:'focus',amount:10,until:Date.now()+10000}};assert.equal(calculateBasicDamage(save,defs,()=>.82).hit,false);assert.equal(calculateBasicDamage(x,defs,()=>.82).hit,true);assert.equal(archerEffect(x,'hit',Date.now()+11000),0);x.s.effects.hit.amount=100;assert.equal(archerEffect(x,'hit'),0)});
+test('swift contributes ten percentage points to existing dodge checks',async()=>{const {calculateMonsterHit}=await import('../server/combat-runtime.js');const x=structuredClone(save);x.s.effects={dodge:{source34:'swift',amount:10,until:Date.now()+10000}};assert.equal(calculateMonsterHit({attack:40},save,defs,'dodge',()=>.10).dodged,false);assert.equal(calculateMonsterHit({attack:40},x,defs,'dodge',()=>.10).dodged,true);assert.equal(calculateMonsterHit({attack:40},x,defs,'none',()=>.10).dodged,false)});
+test('attack speed interval stays the same on hits and misses',()=>{const x=structuredClone(save);x.s.equipment.attackSpeed=20;assert.equal(calculateBasicDamage(x,defs,()=>.1).intervalMs,750);assert.equal(calculateBasicDamage(x,defs,()=>.99).intervalMs,750)});

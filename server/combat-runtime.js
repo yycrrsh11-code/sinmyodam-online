@@ -1,3 +1,4 @@
+import {archerEffect} from './combat-basic.js';
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 
 export function derivePlayerMaxHp(save,defs){
@@ -24,7 +25,7 @@ export function calculateMonsterHit(monster,save,defs,stance='none',rng=Math.ran
     ?((Number(stats.WIS)||0)+bonus('WIS'))*Number(f.mdefWis)+((Number(stats.SEN)||0)+bonus('SEN'))*Number(f.mdefSen)+bonus('mdef')
     :(((Number(stats.VIT)||0)+bonus('VIT'))*Number(f.pdef)+bonus('pdef'))*(1+(Number(combat.pdefPct)||0));
   if(stance==='dodge'){
-    const chance=clamp(Number(f.dodgeBase)+((Number(stats.SEN)||0)+bonus('SEN'))*Number(f.dodgeStat)+bonus('dodge')+(Number(combat.dodgeV31)||0),0,c.dodge||50);
+    const chance=clamp(Number(f.dodgeBase)+((Number(stats.SEN)||0)+bonus('SEN'))*Number(f.dodgeStat)+bonus('dodge')+(Number(combat.dodgeV31)||0)+archerEffect(save,'dodge'),0,c.dodge||50);
     if(rng()*100<chance)return{damage:0,dodged:true,blocked:false,attackType:magic?'magic':'physical'};
   }
   if(stance==='block'&&rng()<Number(defs.balance?.arena?.blockChance||0))return{damage:0,dodged:false,blocked:true,attackType:magic?'magic':'physical'};
