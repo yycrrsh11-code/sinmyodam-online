@@ -21,13 +21,25 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
   try{
     const expected=process.env.PUBLIC_ORIGIN||`http://localhost:${process.env.PORT||8080}`;
     if(req.method==='POST'&&req.headers.origin&&req.headers.origin!==expected)return json(res,403,{success:false,error:'출처 검증 실패'});
-    const me=await user(db,req);if(!me){json(res,401,{success:false,error:'로그인이 필요합니다.'});return true}
-    const c=await character(db,me);
+    const isBasic=req.method==='POST'&&u.pathname==='/api/world/combat/basic';
+    const requestStarted=Date.now();
+    let me,c;
+    if(isBasic){
+      const t=cookie(req);
+      if(t)me=(await db.query(`SELECT s.account_id,s.selected_character,a.email,c.id AS character_id,c.name AS character_name FROM smd_sessions s JOIN smd_accounts a ON a.id=s.account_id LEFT JOIN smd_characters c ON c.id=s.selected_character AND c.account_id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())`,[hashToken(t)])).rows[0]||null;
+      if(!me)return json(res,401,{success:false,error:'로그인이 필요합니다.'});
+      if(!me.selected_character)throw err('캐릭터를 선택하세요.',409);
+      if(!me.character_id)throw err('캐릭터 세션이 없습니다.',401);
+      c={id:me.character_id,name:me.character_name,account_id:me.account_id};
+    }else{
+      me=await user(db,req);if(!me)return json(res,401,{success:false,error:'로그인이 필요합니다.'});
+      c=await character(db,me);
+    }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/basic'){
       if(!defs?.catalog||!worldServer)throw err('전투 서버가 준비되지 않았습니다.',503);
       const x=await readJson(req,8*1024*1024),requestId=typeof x.requestId==='string'?x.requestId:'' ,targetId=typeof x.targetId==='string'?x.targetId:'';
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(requestId)||!targetId||targetId.length>100)throw err('공격 요청 정보가 올바르지 않습니다.');
-      const tx=await db.connect();let entity=null,extraEntities=[],result=null;
+      const bodyReadAt=Date.now();const tx=await db.connect();const poolAt=Date.now();let entity=null,extraEntities=[],result=null;
       try{
         await tx.query('BEGIN');
         const prior=(await tx.query('SELECT result FROM smd_world_combat_requests WHERE character_id=$1 AND request_id=$2',[c.id,requestId])).rows[0];
@@ -83,7 +95,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         await tx.query(`WITH changed AS (UPDATE smd_world_entities e SET hp=v.hp,max_hp=v."maxHp",death_count=v."deathCount",respawn_at=to_timestamp(v."respawnAt"/1000.0),paralyzed_until=to_timestamp(v."paralyzedUntil"/1000.0),updated_at=now() FROM jsonb_to_recordset($4::jsonb) AS v(id text,"zoneId" text,hp double precision,"maxHp" double precision,"deathCount" integer,"respawnAt" double precision,"paralyzedUntil" double precision) WHERE e.zone_id=v."zoneId" AND e.entity_id=v.id RETURNING e.entity_id) INSERT INTO smd_world_combat_requests(character_id,request_id,result) VALUES($1,$2,$3::jsonb)`,[c.id,requestId,JSON.stringify(result),JSON.stringify(targetUpdates)]);
         await tx.query('COMMIT');
       }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
-      try{if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);if(result.spirit&&entity)worldServer.publishCombatEvent?.(result.zoneId,{id:'fan_spirit',phase:'impact',at:Date.now(),target:{x:entity.x,y:entity.y},count:result.spirit.count,perSpiritDamage:result.spirit.perSpiritDamage})}catch(e){console.error('Committed combat broadcast failed',e)}return json(res,200,result);
+      try{if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);if(result.spirit&&entity)worldServer.publishCombatEvent?.(result.zoneId,{id:'fan_spirit',phase:'impact',at:Date.now(),target:{x:entity.x,y:entity.y},count:result.spirit.count,perSpiritDamage:result.spirit.perSpiritDamage})}catch(e){console.error('Committed combat broadcast failed',e)}const elapsed=Date.now()-requestStarted;if(elapsed>=150)console.info('combat latency',JSON.stringify({totalMs:elapsed,authAndBodyMs:bodyReadAt-requestStarted,poolWaitMs:poolAt-bodyReadAt,transactionAndBroadcastMs:Date.now()-poolAt}));return json(res,200,result);
     }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/revive'){
       if(!defs?.balance)throw err('전투 서버가 준비되지 않았습니다.',503);
