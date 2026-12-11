@@ -49,17 +49,15 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         let hp=peer.state?Math.min(maxHp,Math.max(0,Number(peer.state.hp)||0)):Math.min(maxHp,reportedHp);
         if(peer.state&&peer.lastHpProcessAt){const elapsed=Math.max(0,Math.min(2,(now-peer.lastHpProcessAt)/1000));hp=Math.min(maxHp,hp+deriveHpRegenPerSecond(peer.saveData,defs)*elapsed)}peer.lastHpProcessAt=now;
         const mp=Math.max(0,Math.min(maxMp,Number(v.mp)||0)),combatState=['idle','combat','dead','moving'].includes(v.combatState)?v.combatState:'idle',targetId=typeof v.targetId==='string'?v.targetId.slice(0,100):null,stance=['dodge','block'].includes(v.stance)?v.stance:'none';
-        let incoming=null;if(peer.state&&hp>0&&combatState==='combat'&&targetId&&defs?.balance){
-          const mob=(await db.query(`SELECT e.entity_id AS id,e.x,e.y,t.attack,t.interval_ms AS "intervalMs",t.attack_range AS "attackRange",t.attack_type AS "attackType" FROM smd_world_entities e JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.entity_id=$2 AND e.hp>0`,[peer.zoneId,targetId])).rows[0];
-          if(mob&&Math.hypot(peer.x-Number(mob.x),peer.y-Number(mob.y))<=Number(mob.attackRange||1.5)){
-            const nextAt=peer.enemyCooldowns.get(targetId)||0;
-            if(now>=nextAt){const result=calculateMonsterHit(mob,peer.saveData,defs,stance);peer.enemyCooldowns.set(targetId,now+Math.max(500,Math.min(30000,Number(mob.intervalMs)||2400)));if(!result.error){hp=Math.max(0,hp-result.damage);incoming={attackerId:targetId,damage:result.damage,dodged:result.dodged,blocked:result.blocked,attackType:result.attackType}}}
-          }
+        const incomingHits=[];if(peer.state&&hp>0&&combatState==='combat'&&defs?.balance){
+          const mobs=(await db.query(`SELECT e.entity_id AS id,e.x,e.y,t.attack,t.interval_ms AS "intervalMs",t.attack_range AS "attackRange",t.attack_type AS "attackType" FROM smd_world_entities e JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.hp>0 AND (e.paralyzed_until IS NULL OR e.paralyzed_until<=to_timestamp($4/1000.0)) AND sqrt(power(e.x-$2,2)+power(e.y-$3,2))<=t.attack_range ORDER BY sqrt(power(e.x-$2,2)+power(e.y-$3,2)) LIMIT 12`,[peer.zoneId,peer.x,peer.y,now])).rows;
+          let stanceUsed=false;if(peer.enemyCooldowns.size>128)peer.enemyCooldowns.clear();
+          for(const mob of mobs){const nextAt=peer.enemyCooldowns.get(String(mob.id))||0;if(now<nextAt)continue;const result=calculateMonsterHit(mob,peer.saveData,defs,stanceUsed?'none':stance);peer.enemyCooldowns.set(String(mob.id),now+Math.max(500,Math.min(30000,Number(mob.intervalMs)||2400)));if(stance!=='none')stanceUsed=true;if(result.error)continue;hp=Math.max(0,hp-result.damage);incomingHits.push({attackerId:String(mob.id),damage:result.damage,dodged:result.dodged,blocked:result.blocked,attackType:result.attackType});if(hp<=0)break}
         }
         peer.state={hp,maxHp,mp,maxMp,combatState:hp<=0?'dead':combatState,targetId,updatedAt:now};
         broadcast({type:'playerState',playerId:peer.playerId,characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,x:peer.x,y:peer.y,direction:peer.direction,state:peer.state});
-        send(peer,{type:'playerCombatApplied',characterId:peer.characterId,hp,maxHp,damage:incoming?.damage||0,...(incoming||{})});
-        if(incoming)zonePeers(peer.zoneId,p=>send(p,{type:'playerCombatEvent',characterId:id,name:peer.name,...incoming,hp,maxHp}),peer.id);
+        const incomingDamage=incomingHits.reduce((n,x)=>n+x.damage,0);send(peer,{type:'playerCombatApplied',characterId:peer.characterId,hp,maxHp,damage:incomingDamage,hits:incomingHits});
+        for(const hit of incomingHits)zonePeers(peer.zoneId,p=>send(p,{type:'playerCombatEvent',characterId:id,name:peer.name,...hit,hp,maxHp}),peer.id);
         if(now-peer.lastStateSave>2000){peer.lastStateSave=now;db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,hp,maxHp,mp,maxMp,peer.state.combatState,targetId,peer.x,peer.y,peer.direction]).catch(()=>{})}
         const room=entityMap(peer.zoneId),delta=[],list=Array.isArray(m.entities)?m.entities.slice(0,160):[];
         for(const e of list){
