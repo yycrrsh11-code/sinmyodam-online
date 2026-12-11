@@ -1,5 +1,5 @@
 // v9 clears custom motion atlases and restores the bundled V64 character motions.
-const CACHE_NAME = 'sinmyodam-game-v12';
+const CACHE_NAME = 'sinmyodam-game-v13';
 const MOTION_CACHE = 'sinmyodam-character-motions-v4';
 const CACHE_URLS = ['/game', '/game-enhancements.js'];
 
@@ -45,6 +45,20 @@ self.addEventListener('fetch', event => {
         throw error;
       }
     }
+    if (isGame) {
+      // Online game navigation must see the latest server HTML; keep a cached
+      // copy only as an offline fallback for mobile clients.
+      try {
+        const response = await fetch(request, { cache: 'no-store' });
+        if (response.ok) event.waitUntil(cache.put(key, response.clone()).catch(() => {}));
+        return response;
+      } catch (error) {
+        const fallback = await cache.match(key);
+        if (fallback) return fallback;
+        throw error;
+      }
+    }
+
     const cached = await cache.match(key);
     if (cached) return cached;
 
