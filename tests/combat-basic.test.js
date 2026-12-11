@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,archerEffect,rollWeaponPassive} from '../server/combat-basic.js';
+import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,archerEffect,rollWeaponPassive,resolveChargedWeapon} from '../server/combat-basic.js';
 
 const defs={balance:{statMin:10,statMax:100,statTotal:350,skillMax:100,combatTotal:300,combatSkills:['무술','궁술','도술','신술','요괴술'],actions:{melee:{type:'physical',range:'melee'}},minIntervalMs:700,formula:{melee:1.2,ranged:1.2,magic:1.4,skillBase:.5,skillSlope:.01,hitBase:75,hitStat:.2,critBase:5,critStat:.12,defConstant:300,pdef:.8,mdefWis:.5,mdefSen:.3,dodgeBase:3,dodgeStat:.15,regenBase:.5,regenWis:.04},caps:{crit:50,critDamage:250,baseCritDamage:150,reduction:70,attackSpeed:100}},catalog:{weapons:{test_sword:{group:'blade',action:'melee',training:'무술',range:1.3,intervalMs:900,coefficient:1}}}};
 const save={s:{weapon:'test_sword',stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},skills:{무술:0,궁술:0,도술:0,신술:0,요괴술:0},equipment:{meleeAttack:24}}};
@@ -26,3 +26,7 @@ test('attack speed interval stays the same on hits and misses',()=>{const x=stru
 
 test('fan passive scales from 7 to 15 percent and preserves uniform orb counts',()=>{assert.equal(rollWeaponPassive('fan',0,()=>.071),null);assert.equal(rollWeaponPassive('fan',100,()=>.151),null);for(let i=0;i<5;i++){const rolls=[0,(i+.5)/5,.5];const p=rollWeaponPassive('fan',100,()=>rolls.shift());assert.equal(p.count,i+1);assert.equal(Math.round(p.multiplier*100),15);assert.equal(p.cooldownMs,6500)}});
 test('bow weakness uses approved chance, damage and internal cooldown',()=>{assert.equal(rollWeaponPassive('bow',0,()=>.081),null);assert.equal(rollWeaponPassive('bow',100,()=>.201),null);assert.deepEqual(rollWeaponPassive('bow',100,()=>.19),{id:'bow_weakness',multiplier:1.3,cooldownMs:10000});assert.equal(rollWeaponPassive('blade',100,()=>0),null)});
+
+
+test('blade charge uses handoff gains and full charge plans four or five normal damage hits',()=>{assert.equal(resolveChargedWeapon('blade',0,0,100).charge,5);assert.equal(resolveChargedWeapon('blade',0,100,100,1).charge,23);assert.equal(resolveChargedWeapon('blade',95,0,100).charge,100);let a=resolveChargedWeapon('blade',100,50,100,0,()=>.1);assert.equal(a.activation.count,4);assert.equal(a.activation.intervalMs,240);assert.equal(a.extraDamage,300);assert.equal(resolveChargedWeapon('blade',100,50,100,0,()=>.9).extraDamage,400)});
+test('spear triggers at full charge for 95 percent extra basic damage, then resets',()=>{assert.equal(resolveChargedWeapon('spear',0,100,100,1).charge,36);const a=resolveChargedWeapon('spear',94,0,100);assert.equal(a.activation.multiplier,.95);assert.equal(a.extraDamage,95);assert.equal(a.charge,0);assert.equal(resolveChargedWeapon('spear',94,0,0).charge,94);assert.equal(resolveChargedWeapon('fan',100,100,100),null)});

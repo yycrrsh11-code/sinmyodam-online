@@ -49,6 +49,27 @@ export function rollWeaponPassive(group,mastery,rng=Math.random){
   return null;
 }
 
+// Charge rules from the weapon handoff. Damage is calculated from the
+// confirmed, mitigated basic hit, without changing its original coefficient.
+export function resolveChargedWeapon(group,charge,mastery,basicDamage,skillHits=0,rng=Math.random){
+  if(group!=='blade'&&group!=='spear')return null;
+  const before=clamp(Number(charge)||0,0,100),m=clamp(Number(mastery)||0,0,100)/100;
+  const damage=Math.max(0,Math.round(Number(basicDamage)||0));
+  if(!damage)return {group,charge:before,extraDamage:0,activation:null};
+  const n=clamp(Math.floor(Number(skillHits)||0),0,20);
+  const gain=group==='blade'?5+4*m+n*(9+5*m):6+6*m+n*(12+12*m);
+  if(group==='blade'&&before>=100){
+    const count=rng()<.5?4:5;
+    return {group,charge:0,extraDamage:damage*(count-1),activation:{id:'blade_combo',count,intervalMs:240,damagePerHit:damage,multiplier:1}};
+  }
+  const next=Math.min(100,before+gain);
+  if(group==='spear'&&next>=100){
+    const extraDamage=Math.round(damage*.95);
+    return {group,charge:0,extraDamage,activation:{id:'pacheon_ilseomchang',count:1,damagePerHit:extraDamage,multiplier:.95}};
+  }
+  return {group,charge:next,extraDamage:0,activation:null};
+}
+
 export function rollParalysis(mastery,rng=Math.random){
   const level=clamp(Number(mastery)||0,0,100),chance=.35*level/100;
   return {chance,paralyzed:rng()<chance};

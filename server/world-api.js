@@ -1,5 +1,5 @@
 import {hashToken,cookieToken} from '../auth/session.js';
-import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive} from './combat-basic.js';
+import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive,resolveChargedWeapon} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
 import {gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
@@ -90,7 +90,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
           }
         }
         const basicDamage=calc.hit?mitigateBasicDamage(calc.damage,Number(row.defense),defs.balance):0;
-        const baseDamage=passive?.id==='bow_weakness'?Math.round(basicDamage*passive.multiplier):basicDamage,damageMap=new Map([[String(row.id),baseDamage]]),entityMap=new Map([[String(row.id),{...row,hp,maxHp,deathCount}]]),procIds=[];let spirit=null;
+        const baseDamage=passive?.id==='bow_weakness'?Math.round(basicDamage*passive.multiplier):basicDamage,damageMap=new Map([[String(row.id),baseDamage]]),entityMap=new Map([[String(row.id),{...row,hp,maxHp,deathCount}]]),procIds=[];let spirit=null,chargeResult=null,chargeSkillHits=0;
         if(calc.hit){
           const savedData=saved.save_data,sv=savedData.s||{},active=new Set(sv.slots?.active||[]),learned=sv.learned||{},rules=defs.procRules||{};
           if(passive?.id==='fan_spirit'){const {count,multiplier,cooldownMs}=passive,perSpiritDamage=Math.max(1,Math.round(baseDamage*multiplier));damageMap.set(String(row.id),baseDamage+count*perSpiritDamage);spirit={count,perSpiritDamage,multiplier,cooldownMs}}
@@ -106,15 +106,29 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
                 const all=new Map([...nearby.map(v=>[String(v.id),v]),[String(row.id),entityMap.get(String(row.id))]]),vx=Number(row.x)-Number(state.x),vy=Number(row.y)-Number(state.y),length=Math.max(.0001,Math.hypot(vx,vy)),ux=vx/length,uy=vy/length;
                 targets=[...all.values()].filter(v=>{const dx=Number(v.x)-Number(state.x),dy=Number(v.y)-Number(state.y),dist=Math.hypot(dx,dy);if(String(v.id)===String(row.id))return true;if(skill.target==='line'){const along=dx*ux+dy*uy,cross=Math.abs(dx*uy-dy*ux);return along>=0&&along<=Number(skill.range)&&cross<=Number(skill.width||.8)}if(skill.target==='cone'){const dot=(dx*vx+dy*vy)/(Math.max(.0001,dist*length));return dist<=Number(skill.range)&&dot>=Math.cos(Number(skill.angle||90)*Math.PI/360)}if(skill.target==='circleTarget')return Math.hypot(Number(v.x)-Number(row.x),Number(v.y)-Number(row.y))<=Number(skill.radius||2);return dist<=Number(skill.range)}).sort((a,b)=>Math.hypot(Number(a.x)-Number(state.x),Number(a.y)-Number(state.y))-Math.hypot(Number(b.x)-Number(state.x),Number(b.y)-Number(state.y))).slice(0,Math.max(1,Math.min(20,Number(skill.maxTargets)||1)));
               }
-              for(const target of targets){const id=String(target.id),current=entityMap.get(id)||target,effect=calculateProcDamage(savedData,skill,defs,Number(current.defense));if(effect.error)continue;damageMap.set(id,(damageMap.get(id)||0)+effect.damage);if(skill.id==='lightning'&&rollParalysis(Number(learned[skill.id]?.value)||0).paralyzed)current.paralyzedUntil=now+2000;entityMap.set(id,current)}
+              let landed=false;for(const target of targets){const id=String(target.id),current=entityMap.get(id)||target,effect=calculateProcDamage(savedData,skill,defs,Number(current.defense));if(effect.error)continue;if(effect.damage>0)landed=true;damageMap.set(id,(damageMap.get(id)||0)+effect.damage);if(skill.id==='lightning'&&rollParalysis(Number(learned[skill.id]?.value)||0).paralyzed)current.paralyzedUntil=now+2000;entityMap.set(id,current)}if(landed)chargeSkillHits++;
             }else{sv.effects??={};sv.effects[skill.effectKey]={amount:Number(skill.amount),source34:skill.id,until:now+Math.max(1000,Math.min(120000,Number(skill.durationMs)||1000))};savedData.s=sv}
             procIds.push(skill.id);await tx.query('INSERT INTO smd_character_skill_cooldowns(character_id,skill_id,next_at) VALUES($1,$2,to_timestamp($3/1000.0)) ON CONFLICT(character_id,skill_id) DO UPDATE SET next_at=EXCLUDED.next_at',[c.id,skill.id,now+Number(p.cooldownMs)]);
           }
           if(procIds.some(id=>rules[id]?.group==='support'))await tx.query('UPDATE smd_character_saves SET save_data=$2::jsonb,updated_at=now() WHERE character_id=$1',[c.id,JSON.stringify(savedData)]);
         }
+        if(weapon.group==='blade'||weapon.group==='spear'){
+          const gauge=(await tx.query(`INSERT INTO smd_character_weapon_charge(character_id,weapon_group,charge) VALUES($1,$2,0) ON CONFLICT(character_id,weapon_group) DO UPDATE SET charge=smd_character_weapon_charge.charge RETURNING charge`,[c.id,weapon.group])).rows[0];
+          chargeResult=resolveChargedWeapon(weapon.group,gauge?.charge,saved.save_data.s?.skills?.[weapon.training],basicDamage,chargeSkillHits);
+          if(chargeResult){
+            await tx.query('UPDATE smd_character_weapon_charge SET charge=$3 WHERE character_id=$1 AND weapon_group=$2',[c.id,weapon.group,chargeResult.charge]);
+            // Commit spear's single extra hit now. Sword combo damage waits
+            // for its separate timed-hit execution path; do not fake 4-5 hits.
+            if(chargeResult.activation?.id==='pacheon_ilseomchang')damageMap.set(String(row.id),(damageMap.get(String(row.id))||0)+chargeResult.extraDamage);
+            if(chargeResult.activation?.id==='blade_combo'){
+              await tx.query('UPDATE smd_character_weapon_charge SET charge=100 WHERE character_id=$1 AND weapon_group=$2',[c.id,weapon.group]);
+              chargeResult={...chargeResult,charge:100,activation:null,extraDamage:0,comboReady:true};
+            }
+          }
+        }
         const targetUpdates=[];
         for(const [id,target] of entityMap){const previous=Number(target.hp),nextHp=Math.max(0,previous-(damageMap.get(id)||0));let nextDeathCount=Number(target.deathCount)||0,nextRespawnAt=null;if(nextHp===0&&previous>0){nextDeathCount++;nextRespawnAt=now+Math.max(5000,Math.min(120000,Number(target.respawnMs)||15000))}const update={id:target.id,zoneId:target.zoneId,monsterId:target.monsterId,name:target.name,x:Number(target.x),y:Number(target.y),hp:nextHp,maxHp:Number(target.maxHp)||Number(target.templateMaxHp)||previous,deathCount:nextDeathCount,respawnAt:nextRespawnAt,paralyzedUntil:target.paralyzedUntil||null,damage:previous-nextHp};targetUpdates.push(update);if(id===String(row.id))entity=update;else extraEntities.push(update)}
-        result={success:true,requestId,targetId:row.id,zoneId:row.zoneId,monsterId:row.monsterId,damage:targetUpdates.find(v=>String(v.id)===String(row.id))?.damage||0,hp:entity?.hp,maxHp:entity?.maxHp,deathCount:entity?.deathCount,respawnAt:entity?.respawnAt,crit:calc.crit,hit:calc.hit,basicHit:calc.hit,basicCrit:calc.crit,basicDamage:baseDamage,procIds,spirit,weakness:passive?.id==='bow_weakness'?{multiplier:passive.multiplier,cooldownMs:passive.cooldownMs}:null,targetUpdates};
+        result={success:true,requestId,targetId:row.id,zoneId:row.zoneId,monsterId:row.monsterId,damage:targetUpdates.find(v=>String(v.id)===String(row.id))?.damage||0,hp:entity?.hp,maxHp:entity?.maxHp,deathCount:entity?.deathCount,respawnAt:entity?.respawnAt,crit:calc.crit,hit:calc.hit,basicHit:calc.hit,basicCrit:calc.crit,basicDamage:baseDamage,procIds,spirit,weaponCharge:chargeResult,weakness:passive?.id==='bow_weakness'?{multiplier:passive.multiplier,cooldownMs:passive.cooldownMs}:null,targetUpdates};
         await tx.query(`WITH changed AS (UPDATE smd_world_entities e SET hp=v.hp,max_hp=v."maxHp",death_count=v."deathCount",respawn_at=to_timestamp(v."respawnAt"/1000.0),paralyzed_until=to_timestamp(v."paralyzedUntil"/1000.0),updated_at=now() FROM jsonb_to_recordset($4::jsonb) AS v(id text,"zoneId" text,hp double precision,"maxHp" double precision,"deathCount" integer,"respawnAt" double precision,"paralyzedUntil" double precision) WHERE e.zone_id=v."zoneId" AND e.entity_id=v.id RETURNING e.entity_id) INSERT INTO smd_world_combat_requests(character_id,request_id,result) VALUES($1,$2,$3::jsonb)`,[c.id,requestId,JSON.stringify(result),JSON.stringify(targetUpdates)]);
         await tx.query('COMMIT');
       }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
