@@ -20,6 +20,21 @@ hooks = {
     b"ctx.restore();}\nwindow.motionAudit58=": b"ctx.restore();return true;}\nwindow.motionAudit58=",
     b"drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true);g.restore();drawLifePresentation(g,s,performance.now())":
         b"if(drawCharacter(g,s.x+hitPose56.dx,s.y+hitPose56.dy,scale,sex,p.dir,p.act,p.t,p.viewRow,['attack','cast'].includes(p.act)?(p.motionFace51??p.facing8):p.facing8,['attack','cast'].includes(p.act)?(p.motionWeapon51??equippedWeapon):equippedWeapon,p.skillMotion55===true))window.__smdPlayerCharacterPainted=true;g.restore();drawLifePresentation(g,s,performance.now())",
+
+    b'"id":"whirlwind","name":"회오리"': b'"id":"whirlwind","name":"축사경"',
+    b'"coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":3': b'"coefficient":3.3,"cooldownMs":18000,"mp":40,"effect":"damage","range":6,"target":"circleTarget","hits":4',
+    b'"maxTargets":6,"perHitCoefficient":1.0999999999999999,"individualMastery":true,"elements":["바람"]}': b'"maxTargets":6,"perHitCoefficient":0.825,"individualMastery":true,"elements":["바람"]}',
+    b'"whirlwind":{"name":"회오리","path":"assets/skill-icons/whirlwind.png"': b'"whirlwind":{"name":"축사경","path":"assets/skill-icons/whirlwind.png"',
+    b'"manual_whirlwind":{"name":"회오리 기술서"': b'"manual_whirlwind":{"name":"축사경 기술서"',
+    b'"whirlwind":"회오리를 일으켜 주변 적들을 공격합니다."': b'"whirlwind":"축사경의 봉인진으로 주변 적들을 네 차례 타격합니다."',
+    b'"whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"회오리"}': b'"whirlwind":{"group":"fan","key":"vortex","project":"fan33_vortex","name":"축사경"}',
+    b"vortex:{name:'회오리',duration:2240,release:520,hit:1000,preview:1040,shots:[{hit:1000}],color:'#b8e9df',ink:'#50716b'}": b"vortex:{name:'축사경',duration:3100,release:520,hit:680,preview:1760,shots:[{hit:680},{hit:1120},{hit:1560},{hit:2000}],color:'#b8e9df',ink:'#50716b'}",
+    b'"whirlwind":[680,1120,1560]': b'"whirlwind":[680,1120,1560,2000]',
+    b'"id":"fan33_vortex","name":"회오리"': b'"id":"fan33_vortex","name":"축사경"',
+
+
+    b'windRibbon(pts,12,b*.95,30+j)}}\n}\n\nfunction renderFX(){let k=cfg[active],p=tip(t)': b'windRibbon(pts,12,b*.95,30+j)}}\n // Repeated floor-seal impacts align with the remaining authoritative hit times.\n if(!back)for(const shot of (k.shots||[]).slice(1)){const age=t-shot.hit;if(age<0||age>500)continue;const u=smooth(age/500),alpha=1-smooth(age/500),rr=26+116*u,ring=[];for(let i=0;i<=72;i++){const th=i/72*TAU,p=world(Math.cos(th)*rr,Math.sin(th)*rr,3+Math.sin(th*5+phase)*3);ring.push({...p,u:i/72,width:.48+.52*Math.sin(Math.PI*i/72)});}windRibbon(ring,7*(1-u)+1,alpha*.9,40+shot.hit);for(let j=0;j<10;j++){const th=j*TAU/10+phase*.3,r=rr*(.74+.18*noise(j)),p=world(Math.cos(th)*r,Math.sin(th)*r,4+u*18);radiant(p.x,p.y,4+u*2,6+u*3,j%3?"#c4f2e4":"#fff0b0",alpha*.72);}dust3(0,0,age,false);radiant(target.x,315,22+u*72,9+u*21,"#a8e7d5",alpha*.25);}\n}',
+
 }
 
 with source.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
