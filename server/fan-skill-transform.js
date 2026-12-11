@@ -11,12 +11,8 @@ const replacements = [
     '"wind_blade": "요괴를 퇴마하는 기본 주문"'
   ],
   [
-    "let key=id==='fire_talisman'?'taeul':id==='lightning'?'gangwi':id==='thunder_seal'?'hangma':id==='cleanse'?'chuksa':null;",
-    "let key=id==='wind_blade'?'toegwiju':id==='fire_talisman'?'taeul':id==='lightning'?'gangwi':id==='thunder_seal'?'hangma':id==='cleanse'?'chuksa':null;"
-  ],
-  [
-    "function justDamage(id){return id==='lightning'||id==='thunder_seal'}",
-    "function justDamage(id){return id==='wind_blade'||id==='lightning'||id==='thunder_seal'}"
+    "let spell={fire_talisman:'taeul',lightning:'gangwi',thunder_seal:'hangma',toegwiju:'toegwiju'}[q.key];",
+    "let spell={wind_blade:'toegwiju',fire_talisman:'taeul',lightning:'gangwi',thunder_seal:'hangma',toegwiju:'toegwiju'}[q.key];"
   ]
 ];
 
