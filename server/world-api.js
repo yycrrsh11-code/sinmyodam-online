@@ -1,9 +1,20 @@
 import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
+import {gunzip} from 'node:zlib';
+import {promisify} from 'node:util';
 
 const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data));return true};
 const readJson=async(req,maxBytes=32768)=>{let s='';for await(const c of req){s+=c;if(s.length>maxBytes){const e=Error('요청 크기 초과');e.code=413;throw e}}try{return JSON.parse(s||'{}')}catch{const e=Error('JSON 오류');e.code=400;throw e}};
+const unzipCombat=promisify(gunzip);
+async function readCombatJson(req,maxBytes){
+  const encoding=String(req.headers['content-encoding']||'identity').toLowerCase();
+  if(encoding==='identity')return readJson(req,maxBytes);
+  if(encoding!=='gzip')throw err('지원하지 않는 압축 형식입니다.',415);
+  const chunks=[];let size=0;for await(const c of req){const b=Buffer.isBuffer(c)?c:Buffer.from(c);size+=b.length;if(size>maxBytes)throw err('요청 크기 초과',413);chunks.push(b)}
+  let decoded;try{decoded=await unzipCombat(Buffer.concat(chunks),{maxOutputLength:maxBytes})}catch(e){throw err(e.code==='ERR_BUFFER_TOO_LARGE'?'요청 크기 초과':'압축 데이터 오류',e.code==='ERR_BUFFER_TOO_LARGE'?413:400)}
+  try{return JSON.parse(decoded.toString('utf8')||'{}')}catch{throw err('JSON 오류',400)}
+}
 const cookie=(req,name='smd_session')=>new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie||'')?.[1]||null;
 async function user(db,req){const t=cookie(req);if(!t)return null;const r=await db.query('SELECT s.account_id,s.selected_character,a.email FROM smd_sessions s JOIN smd_accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())',[hashToken(t)]);return r.rows[0]||null}
 const err=(message,code=400)=>Object.assign(Error(message),{code});
@@ -27,7 +38,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     if(isBasic){
       const t=cookie(req);
       // Read the bounded attack payload while verifying the session, without using it until authentication succeeds.
-      if(t&&defs?.catalog&&worldServer)basicBody=readJson(req,8*1024*1024).then(value=>({value}),error=>({error}));
+      if(t&&defs?.catalog&&worldServer)basicBody=readCombatJson(req,8*1024*1024).then(value=>({value}),error=>({error}));
       if(t)me=(await db.query(`SELECT s.account_id,s.selected_character,a.email,c.id AS character_id,c.name AS character_name FROM smd_sessions s JOIN smd_accounts a ON a.id=s.account_id LEFT JOIN smd_characters c ON c.id=s.selected_character AND c.account_id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())`,[hashToken(t)])).rows[0]||null;
       if(!me)return json(res,401,{success:false,error:'로그인이 필요합니다.'});
       if(!me.selected_character)throw err('캐릭터를 선택하세요.',409);
@@ -39,7 +50,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/basic'){
       if(!defs?.catalog||!worldServer)throw err('전투 서버가 준비되지 않았습니다.',503);
-      const body=basicBody?await basicBody:{value:await readJson(req,8*1024*1024)};if(body.error)throw body.error;
+      const body=basicBody?await basicBody:{value:await readCombatJson(req,8*1024*1024)};if(body.error)throw body.error;
       const x=body.value,requestId=typeof x.requestId==='string'?x.requestId:'' ,targetId=typeof x.targetId==='string'?x.targetId:'';
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(requestId)||!targetId||targetId.length>100)throw err('공격 요청 정보가 올바르지 않습니다.');
       const bodyReadAt=Date.now();const tx=await db.connect();const poolAt=Date.now();let entity=null,extraEntities=[],result=null;
