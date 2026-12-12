@@ -3,6 +3,7 @@ import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalys
 import {derivePlayerMaxHp} from './combat-runtime.js';
 import {deriveCombatStats} from './combat-stats.js';
 import {consumePotion} from './recovery-potions.js';
+import {availableSkillMp} from './mana-runtime.js';
 import {companionRoster,companionSupportTargets,COMPANION_SUPPORT} from './companion-runtime.js';
 import {enqueueBladeCombo,enqueueSkillHits} from './timed-hits.js';
 import {planSkillHits} from './skill-impact-plan.js';
@@ -106,7 +107,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         }
         if(calc.hit){
           const savedData=saved.save_data,sv=savedData.s||{},derived=deriveCombatStats(savedData,defs,now),active=new Set(sv.slots?.active||[]),learned=sv.learned||{},rules=defs.procRules||{};
-          let remainingMp=Number(sv.mp);const remainingMaterials={...(sv.inventory||{})};
+          let remainingMp=availableSkillMp(Number(sv.mp),worldServer.combatActor?.(c.id)?.mp,derived.mp);const remainingMaterials={...(sv.inventory||{})};
           if(passive?.id==='fan_spirit'&&hp>baseDamage){const {count,multiplier,cooldownMs}=passive,perSpiritDamage=Math.max(1,Math.round(baseDamage*multiplier)),jobs=Array.from({length:count},(_,i)=>({index:i+1,damage:perSpiritDamage,dueAt:now+1600+i*65}));await enqueueSkillHits(tx,{characterId:c.id,requestId,zoneId:row.zoneId,targetId:row.id,deathCount,skillId:'fan_spirit',jobs});timedUntil=Math.max(timedUntil,...jobs.map(j=>j.dueAt));spirit={count,perSpiritDamage,multiplier,cooldownMs,caster:{x:Number(state.x),y:Number(state.y)},target:{x:Number(row.x),y:Number(row.y)},eventId:String(c.id)+':'+requestId+':fan_spirit'}}
           for(const group of ['attack','support']){
             const candidates=(defs.catalog.skills||[]).filter(k=>skillEligibility(k,rules[k.id],{s:{...sv,inventory:remainingMaterials}},defs,derived,weapon,group,now,distance,remainingMp));
