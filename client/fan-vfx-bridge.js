@@ -25,6 +25,7 @@
   let canvas, ctx, raf = 0, last = 0, activeUntil = 0;
   const feedbackItems = [];
   const seen = new Map();
+  const confirmed = new Map();
   const dpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
   const validPoint = p => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y));
   const localEventId = e => String(e?.eventId ?? e?.key ?? `${e?.id}:${e?.at ?? Date.now()}`).slice(0, 72);
@@ -97,22 +98,25 @@
   function castFan(e, points, remote = false) {
     if (!e || e.phase !== 'start' || !fanIds.has(e.id) || document.hidden) return;
     const now = Date.now();
+    if(!remote&&!e.serverConfirmed&&now-(confirmed.get(e.id)||0)<2500)return;
     const dedupeKey = `${remote ? 'remote' : 'self'}:${e.id}:${localEventId(e)}`;
     for (const [key, time] of seen) if (now - time > 12000) seen.delete(key);
     if (seen.has(dedupeKey)) return;
-    seen.set(dedupeKey, now);
+    // Mark a cast only after valid coordinates and a successful runtime call.
+    
     if (seen.size > 256) seen.delete(seen.keys().next().value);
 
-    const caster = remote ? worldPoint(e.caster) : pointOnScreen(points?.origin);
+    const caster = remote ? worldPoint(e.caster) : pointOnScreen(points?.origin) || worldPoint(e.caster) || worldPoint(currentWorldTarget().caster);
     const selfCast = e.id === 'fire_talisman';
     const target = selfCast
       ? caster
-      : remote ? worldPoint(e.target || e.caster) : pointOnScreen(points?.target) || caster;
+      : remote ? worldPoint(e.target || e.caster) : pointOnScreen(points?.target) || worldPoint(e.target) || caster;
     if (!caster || !target) return;
     try {
       const spell = fanSpellById[e.id];
       if (spell) spellVfx.cast(spell, { origin: caster, target, dmg: Number(e.damage) || undefined });
       else chuksaVfx.cast({ origin: caster, target, x: target.x, y: target.y, dmg: Number(e.damage) || undefined });
+      seen.set(dedupeKey,now);if(e.serverConfirmed&&!remote)confirmed.set(e.id,now);
       activeUntil = performance.now() + 5200;
       wake();
       if (!remote) sendRemoteCast(e);
@@ -166,6 +170,8 @@
   function wake() {
     if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
   }
+
+  addEventListener('smd-confirmed-spell',event=>{const e=event.detail;if(fanIds.has(e?.id))castFan({...e,serverConfirmed:true},{origin:worldPoint(e.caster),target:worldPoint(e.target)},false);});
 
   addEventListener('smd-world-message', event => {
     const message = event.detail;

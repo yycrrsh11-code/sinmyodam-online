@@ -2,6 +2,13 @@ import { Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
 const replacements = [
+  ["\"id\":\"wind_blade\",\"name\":\"풍인\"","\"id\":\"wind_blade\",\"name\":\"퇴귀주\""],
+  ["\"wind_blade\":{\"name\":\"풍인\"","\"wind_blade\":{\"name\":\"퇴귀주\""],
+  ["\"name\": \"풍인\",","\"name\": \"퇴귀주\","],
+  ["\"연출_기획명_ID대조필수\":\"풍인\"","\"연출_기획명_ID대조필수\":\"퇴귀주\""],
+  ["\"whirlwind\":{\"name\":\"회오리\"","\"whirlwind\":{\"name\":\"축사경\""],
+  ["\"name\": \"회오리\",","\"name\": \"축사경\","],
+  ["\"연출_기획명_ID대조필수\":\"회오리\"","\"연출_기획명_ID대조필수\":\"축사경\""],
   ["fire_talisman:[.09,.19,5000,'basicHit','attack']", "fire_talisman:[.09,.19,5000,'basicHit','support']"],
   [
     '"description":"단일 대상 · 190% · 1타","projectile":true',
