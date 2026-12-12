@@ -187,19 +187,33 @@
   window.smdEnvironment=smdEnvironment;
 
 
-  function connectSocket(){
-    return new Promise(resolve=>{
-      const proto=location.protocol==='https:'?'wss':'ws';
-      try{ ws=new WebSocket(`${proto}://${location.host}/ws`); }catch{resolve(false);return}
-      let done=false; const finish=v=>{if(!done){done=true;resolve(v)}};
-      ws.addEventListener('open',()=>{ ws.send(JSON.stringify({type:'auth',playerId:identity.playerId,characterId:identity.characterId,zoneId:identity.zoneId})); });
-      ws.addEventListener('message',ev=>{ let m;try{m=JSON.parse(ev.data)}catch{return} if(m.type==='ready'){wsReady=true;identity.zoneId=m.zoneId||identity.zoneId;setProgress(82,'WebSocket 연결 완료 · 월드 동기화 중…');finish(true);} else if(m.type==='join'||m.type==='presence'){renderRemote(m);} else if(m.type==='move'){renderRemote(m);} else if(m.type==='leave'){removeRemote(m.characterId||m.playerId);} else if(m.type==='chat'){addChat(m.name||'이용자',m.text||'');} window.dispatchEvent(new CustomEvent('smd-world-message',{detail:m})); });
-      ws.addEventListener('error',()=>{wsReady=false;finish(false)});
-      ws.addEventListener('close',()=>{wsReady=false; if(finished&&identity.characterId)setTimeout(()=>{if(!wsReady)connectSocket()},1800); });
-      setTimeout(()=>{if(!done){try{ws.close()}catch{}finish(false)}},4500);
-    });
+  let connecting=null, reconnectStopped=false;
+  function scheduleReconnect(){
+    if(reconnectStopped||retryTimer||!identity.characterId||wsReady)return;
+    retryTimer=setTimeout(()=>{retryTimer=null;if(!wsReady&&!reconnectStopped)connectSocket()},1800);
   }
-  window.__smdWorldSocket={send(m){if(!wsReady||!ws||ws.readyState!==1)return false;ws.send(JSON.stringify(m));return true;},get identity(){return identity;},get peers(){return remotes;}};
+  function connectSocket(){
+    if(wsReady&&ws?.readyState===1)return Promise.resolve(true);
+    if(connecting)return connecting;
+    if(reconnectStopped)return Promise.resolve(false);
+    if(retryTimer){clearTimeout(retryTimer);retryTimer=null}
+    connecting=new Promise(resolve=>{
+      const proto=location.protocol==='https:'?'wss':'ws';
+      let socket,done=false,timeout;
+      const finish=v=>{if(!done){done=true;clearTimeout(timeout);resolve(v)}};
+      try{socket=new WebSocket(`${proto}://${location.host}/ws`);ws=socket;wsReady=false}catch{finish(false);return}
+      timeout=setTimeout(()=>{if(!done){try{socket.close()}catch{}finish(false)}},12000);
+      socket.addEventListener('open',()=>{if(ws!==socket)return;try{socket.send(JSON.stringify({type:'auth',playerId:identity.playerId,characterId:identity.characterId,zoneId:zone()}))}catch{try{socket.close()}catch{}finish(false)}});
+      socket.addEventListener('message',ev=>{if(ws!==socket)return;let m;try{m=JSON.parse(ev.data)}catch{return}if(m.type==='ready'){wsReady=true;identity.zoneId=m.zoneId||identity.zoneId;lastMove=0;sendMove();setProgress(82,'WebSocket 연결 완료 · 월드 동기화 중…');finish(true)}else if(m.type==='join'||m.type==='presence'||m.type==='move'){renderRemote(m)}else if(m.type==='leave'){removeRemote(m.characterId||m.playerId)}else if(m.type==='chat'){addChat(m.name||'이용자',m.text||'')}window.dispatchEvent(new CustomEvent('smd-world-message',{detail:m}))});
+      socket.addEventListener('error',()=>{if(ws!==socket)return;wsReady=false;try{socket.close()}catch{}finish(false);scheduleReconnect()});
+      socket.addEventListener('close',ev=>{if(ws!==socket)return;wsReady=false;for(const id of remotes.keys())removeRemote(id);if([4001,4009,1008].includes(ev.code))reconnectStopped=true;finish(false);scheduleReconnect()});
+    }).finally(()=>{connecting=null;if(!wsReady)scheduleReconnect()});
+    return connecting;
+  }
+  window.__smdWorldSocket={send(m){if(!wsReady||!ws||ws.readyState!==1)return false;try{ws.send(JSON.stringify(m));return true}catch{return false}},get ready(){return wsReady&&ws?.readyState===1},get identity(){return identity;},get peers(){return remotes;}};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!wsReady)scheduleReconnect()});
+  window.addEventListener('online',()=>{if(!wsReady)scheduleReconnect()});
+  window.addEventListener('beforeunload',()=>{reconnectStopped=true;if(retryTimer)clearTimeout(retryTimer);try{ws?.close()}catch{}},{once:true});
   function sendMove(){ const now=performance.now(); if(!wsReady||!ws||ws.readyState!==1||now-lastMove<120)return; lastMove=now; const p=position(); const z=zone(); if(z!==identity.zoneId)identity.zoneId=z; ws.send(JSON.stringify({type:'move',playerId:identity.playerId,characterId:identity.characterId,zoneId:z,x:p.x,y:p.y,direction:p.direction})); }
   let worldRequestWrapped=false;
   const worldRequestHook=setInterval(()=>{if(worldRequestWrapped||typeof window.worldRequest!=='function')return;const original=window.worldRequest;window.worldRequest=function(q){const result=original.call(this,q);if(q?.kind==='lifeMove')sendMove();return result};worldRequestWrapped=true;clearInterval(worldRequestHook)},100);
