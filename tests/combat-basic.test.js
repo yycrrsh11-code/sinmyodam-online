@@ -15,7 +15,7 @@ test('paralysis chance scales linearly to 35% at maximum mastery',()=>{assert.de
 
 test('server computes incoming monster damage from saved defense and honors dodge',async()=>{const {calculateMonsterHit}=await import('../server/combat-runtime.js');const m={attack:40,attackType:'physical'};assert.equal(calculateMonsterHit(m,{s:{stats:{VIT:100},equipment:{}}},defs,'none',()=>.99).damage,32);assert.deepEqual(calculateMonsterHit(m,{s:{stats:{VIT:100,SEN:100},equipment:{}}},defs,'dodge',()=>0),{damage:0,dodged:true,blocked:false,attackType:'physical'})});
 
-test('server derives max HP from persisted stats and HP bonuses',async()=>{const {derivePlayerMaxHp}=await import('../server/combat-runtime.js');const snapshot={s:{stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},equipment:{hp:25},learned:{passive_v32_25:{}},slots:{passive:['passive_v32_25']},lifeBonus:{hp:5,hpPct:.05}}};assert.equal(derivePlayerMaxHp(snapshot,defs),529)});
+test('server derives max HP from persisted stats and HP bonuses',async()=>{const {derivePlayerMaxHp}=await import('../server/combat-runtime.js');const snapshot={s:{stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},equipment:{hp:25},learned:{passive_v32_25:{}},slots:{passive:['passive_v32_25']},life:{buffs:{food:{key:'hpPct',amount:.05,until:Date.now()+60000}}},lifeBonus:{hp:5,hpPct:.99}}};assert.equal(derivePlayerMaxHp(snapshot,defs),523)});
 
 test('HP regeneration is computed server-side from persisted regeneration bonuses',async()=>{const {deriveHpRegenPerSecond}=await import('../server/combat-runtime.js');const snapshot={s:{stats:{VIT:50},equipment:{hpRegenPctV31:.1},engaged:true,learned:{passive_v32_27:{}},slots:{passive:['passive_v32_27']}}};assert.equal(deriveHpRegenPerSecond(snapshot,defs),.875)});
 

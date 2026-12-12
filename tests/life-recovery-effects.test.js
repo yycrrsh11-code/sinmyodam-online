@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {LIFE_BUFF_ITEMS,validLifeBuffs,lifeBuffBonuses,lifeStealAmount} from '../server/life-recovery-effects.js';
+import {planLifeBuff} from '../server/recovery-potions.js';
+import {deriveCombatStats} from '../server/combat-stats.js';
+const now=100000,defs={catalog:{weapons:{test_sword:{group:'blade'}},skills:[]},balance:{passiveSlots:4,formula:{melee:1.2,ranged:1.2,magic:1.4,pdef:.8,mdefWis:.5,mdefSen:.3,hitBase:75,hitStat:.2,critBase:5,critStat:.12,dodgeBase:3,dodgeStat:.15,regenBase:.5,regenWis:.04},caps:{crit:50,baseCritDamage:150,critDamage:250,attackSpeed:100}}};
+const save=()=>({s:{stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},weapon:'test_sword',inventory:Object.fromEntries(Object.keys(LIFE_BUFF_ITEMS).map(k=>[k,2])),life:{cooldowns:{},buffs:{}}}});
+const live={hp:100,mp:10,maxHp:430,maxMp:143};
+test('all eight consumables preserve original amounts durations and group cooldowns',()=>{for(const [id,i] of Object.entries(LIFE_BUFF_ITEMS)){let r=planLifeBuff(save(),defs,live,id,now);assert.equal(r.buffs[i.group].amount,i.amount);assert.equal(r.buffs[i.group].until,now+i.durationMs);assert.equal(r.cooldownUntil,now+30000);assert.equal(r.remaining,1);assert.equal(r.hp,100);assert.equal(r.mp,10)}});
+test('pill replaces pill and food coexists; expired and forged bonuses do not count',()=>{const s=save();s.s.life.buffs={pill:{key:'STR',amount:5,until:now+1000},food:{key:'hpPct',amount:.05,until:now+1000}};const r=planLifeBuff(s,defs,live,'life_058',now);assert.deepEqual(r.lifeBonus,{DEX:5,hpPct:.05});s.s.lifeBonus={STR:999,hpPct:999};assert.equal(deriveCombatStats(s,defs,now).melee,18);assert.equal(deriveCombatStats(s,defs,now+1000).hp,430);s.s.life.buffs.pill.amount=999;assert.deepEqual(lifeBuffBonuses(s,now),{hpPct:.05})});
+test('shared pill cooldown and independent food cooldown',()=>{const s=save();s.s.life.cooldowns.pill=now+30000;assert.throws(()=>planLifeBuff(s,defs,live,'life_057',now),{code:429});assert.equal(planLifeBuff(s,defs,live,'life_063',now).remaining,1);assert.throws(()=>planLifeBuff(s,defs,{...live,hp:0},'life_063',now))});
+test('life steal uses actual damage, caps healing, and never resurrects',()=>{assert.equal(lifeStealAmount(100,.03,100,430),3);assert.equal(lifeStealAmount(100,.024,100,430),2.4);assert.equal(lifeStealAmount(100,.03,429,430),1);assert.equal(lifeStealAmount(100,.03,0,430),0);assert.equal(lifeStealAmount(0,.03,100,430),0)});

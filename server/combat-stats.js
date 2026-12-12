@@ -1,3 +1,4 @@
+import {lifeBuffBonuses} from './life-recovery-effects.js';
 // V64 deriveBase, derived and V3.2 fixed passive handoff.
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v)),num=v=>Number.isFinite(v)?v:0;
 export const PASSIVE_ROWS=Object.freeze([["passive_v31_01","blade",40,"attackSpeedV31",8],["sword_lore","blade",10,"physicalAttack",0.08],["passive_v31_03","blade",70,"lifeStealV31",0.03],["warrior_spirit","blade",10,"hpPct",0.08],["spear_lore","spear",40,"physicalPenV31",0.1],["unyielding","spear",40,"physicalReduction",0.05],["passive_v31_07","spear",10,"areaDamageV31",0.1],["passive_v31_08","spear",10,"pdefPct",0.12],["keen","bow",40,"pcrit",4],["bow_lore","bow",10,"rangedDamageV31",0.08],["passive_v31_11","bow",70,"pcritDamageV31",20],["passive_v31_12","bow",10,"dodgeV31",5],["dao_boost","fan",10,"magicDamage",0.08],["energy_cycle","fan",10,"attackMpReductionV32",0.1],["passive_v31_15","fan",40,"mcritV31",4],["passive_v31_16","fan",70,"magicPenV31",0.1],["divine_blessing","bell",40,"healPct",0.12],["clear_mind","bell",10,"mpPct",0.1],["passive_v31_19","bell",10,"magicReductionV32",0.05],["passive_v31_20","bell",40,"shieldPctV31",0.15],["yokai_bond","gourd",40,"animalAttackV31",0.1],["soul_contract","gourd",10,"animalHpV31",0.15],["passive_v31_23","gourd",10,"animalHealV31",0.15],["passive_v31_24","gourd",70,"animalReductionV32",0.08],["passive_v32_25","common",0,"hpPct",0.1],["passive_v32_26","common",0,"mpPct",0.12],["passive_v32_27","common",0,"combatRegenV32",0.25],["passive_v32_28","common",0,"mpRegenV32",0.25],["passive_v32_29","common",0,"moveSpeed",8],["passive_v32_30","common",0,"pdefPct",0.08],["passive_v32_31","common",0,"mdefPctV32",0.08],["passive_v32_32","common",0,"hit",5],["passive_v32_33","common",0,"dodgeV31",4],["passive_v32_34","common",0,"statusDurationV32",0.15],["passive_v32_35","common",0,"lowHpDamageV32",0.1],["passive_v32_36","common",0,"lowHpReductionV32",0.1],["passive_v32_37","common",0,"skillMpReduction",0.08],["passive_v32_38","common",0,"procRateV32",0.1],["passive_v32_39","common",0,"procCooldownV32",0.08],["passive_v32_40","common",0,"receivedHealV32",0.1]]);
@@ -21,9 +22,9 @@ export function deriveCombatBonuses(save,defs,now=Date.now()){
 }
 export function deriveCombatStats(save,defs,now=Date.now()){
  const s=save?.s||{},f=defs.balance.formula,c=defs.balance.caps,b=deriveCombatBonuses(save,defs,now);
- const e=k=>['equipment','buff','lifeBonus','weaponBonus','passiveBonus'].reduce((n,q)=>n+num(s[q]?.[k]),0),v=k=>num(s.stats?.[k])+e(k),total=['STR','DEX','VIT','SPI','WIS','SEN'].reduce((n,k)=>n+num(s.stats?.[k]),0);
- return {b,hp:(200+total*3+v('VIT')*5+e('hp'))*(1+(b.hpPct||0)+num(s.lifeBonus?.hpPct)),
- mp:(50+total*.8+v('WIS')*3+v('SPI')*1.5+e('mp'))*(1+(b.mpPct||0)+num(s.lifeBonus?.mpPct)),
+ const life=lifeBuffBonuses(save,now),e=k=>num(life[k])+['equipment','buff','weaponBonus','passiveBonus'].reduce((n,q)=>n+num(s[q]?.[k]),0),v=k=>num(s.stats?.[k])+e(k),total=['STR','DEX','VIT','SPI','WIS','SEN'].reduce((n,k)=>n+num(s.stats?.[k]),0);
+ return {b,hp:(200+total*3+v('VIT')*5+e('hp'))*(1+(b.hpPct||0)+num(life.hpPct)),
+ mp:(50+total*.8+v('WIS')*3+v('SPI')*1.5+e('mp'))*(1+(b.mpPct||0)+num(life.mpPct)),
  melee:(v('STR')*f.melee+e('weaponPhysical')+e('attack')+e('meleeAttack'))*(1+(b.physicalAttack||0)),
  ranged:(v('DEX')*f.ranged+e('weaponPhysical')+e('attack')+e('rangedAttack'))*(1+(b.physicalAttack||0)),
  magic:(v('SPI')*f.magic+e('weaponMagic')+e('magic'))*(1+(b.magicAttack||0)),
