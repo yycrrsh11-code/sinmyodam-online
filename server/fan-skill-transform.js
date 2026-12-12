@@ -13,7 +13,11 @@ const replacements = [
   [
     "let spell={fire_talisman:'taeul',lightning:'gangwi',thunder_seal:'hangma',toegwiju:'toegwiju'}[q.key];",
     "let spell={wind_blade:'toegwiju',fire_talisman:'taeul',lightning:'gangwi',thunder_seal:'hangma',toegwiju:'toegwiju'}[q.key];"
-  ]
+  ],
+  ['"manual_whirlwind":{"name":"회오리 기술서"', '"manual_whirlwind":{"name":"축사경 기술서"'],
+  ['"id":"whirlwind","name":"회오리"', '"id":"whirlwind","name":"축사경"'],
+  ['"whirlwind": "회오리를 일으켜 주변 적들을 공격합니다."', '"whirlwind": "축사경으로 주변 요괴를 공격합니다."'],
+  ["const own=(id,cross)=>ready&&!cross&&!!M[id];", "const own=(id,cross)=>ready&&!cross&&!['wind_blade','fire_talisman','lightning','whirlwind','thunder_seal'].includes(id)&&!!M[id];"]
 ];
 
 export function patchFanSkillStream(source, onMismatch = console.error) {
@@ -63,7 +67,7 @@ export function patchFanSkillStream(source, onMismatch = console.error) {
         }
       }
       const counts = Object.fromEntries(replaced);
-      if (Object.values(counts).some(count => count !== 1)) onMismatch('Fan skill patch mismatch', counts);
+      if (Object.entries(counts).some(([needle,count]) => !count || (!needle.startsWith('"manual_whirlwind"') && count !== 1))) onMismatch('Fan skill patch mismatch', counts);
       this.push(pending);
       callback();
     }

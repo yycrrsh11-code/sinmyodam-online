@@ -1,4 +1,4 @@
-/* Connect every fan skill event to its shipped effect pack. */
+/* Connect the four spells and Chuksagyeong to the shipped effect packs. */
 (() => {
   'use strict';
 
@@ -14,14 +14,15 @@
     ? previous.get.call(window)
     : window.sinmyodamSpellVfxCast;
   const spellVfx = window.smdSpellVfx || window.ShinmyodamVFX?.create?.({ soundEnabled: false });
-  if (!spellVfx) {
-    console.error('Fan VFX unavailable: ShinmyodamVFX did not initialize');
+  const chuksaVfx = window.ChuksagyeongVFX?.create?.({ soundEnabled: false });
+  if (!spellVfx || !chuksaVfx) {
+    console.error('Fan VFX unavailable: approved spell or Chuksagyeong pack did not initialize');
     return;
   }
   spellVfx.setSoundEnabled?.(false);
+  chuksaVfx.setSoundEnabled?.(false);
 
   let canvas, ctx, raf = 0, last = 0, activeUntil = 0;
-  const whirlwinds = [];
   const feedbackItems = [];
   const seen = new Map();
   const dpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
@@ -93,12 +94,6 @@
     });
   }
 
-  function playVortex(target, key) {
-    if (!target) return;
-    whirlwinds.push({ x: target.x, y: target.y, start: performance.now(), seed: [...key].reduce((n, c) => n + c.charCodeAt(0), 0) });
-    while (whirlwinds.length > 6) whirlwinds.shift();
-  }
-
   function castFan(e, points, remote = false) {
     if (!e || e.phase !== 'start' || !fanIds.has(e.id) || document.hidden) return;
     const now = Date.now();
@@ -117,59 +112,13 @@
     try {
       const spell = fanSpellById[e.id];
       if (spell) spellVfx.cast(spell, { origin: caster, target, dmg: Number(e.damage) || undefined });
-      else playVortex(target, dedupeKey);
+      else chuksaVfx.cast({ origin: caster, target, x: target.x, y: target.y, dmg: Number(e.damage) || undefined });
       activeUntil = performance.now() + 5200;
       wake();
       if (!remote) sendRemoteCast(e);
     } catch (error) {
       console.warn('Fan skill VFX cast failed', e.id, error);
     }
-  }
-
-  function drawVortex(now) {
-    const keep = [];
-    for (const item of whirlwinds) {
-      const elapsed = now - item.start;
-      const u = elapsed / 1550;
-      if (u >= 1) continue;
-      keep.push(item);
-      const fade = Math.sin(Math.PI * Math.max(0, u));
-      const expand = 28 + 74 * Math.sin(Math.PI * Math.min(1, u * 0.92));
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      for (let strand = 0; strand < 4; strand++) {
-        const phase = now * 0.006 + item.seed * 0.017 + strand * Math.PI / 2;
-        ctx.beginPath();
-        for (let i = 0; i <= 56; i++) {
-          const t = i / 56;
-          const a = phase + t * Math.PI * 2.15;
-          const r = 8 + expand * t;
-          const x = item.x + Math.cos(a) * r;
-          const y = item.y + Math.sin(a) * r * 0.46;
-          if (!i) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = strand % 2 ? '#e7fff4' : '#8edac6';
-        ctx.lineWidth = strand % 2 ? 2.2 : 5.5;
-        ctx.globalAlpha = fade * (strand % 2 ? 0.68 : 0.34);
-        ctx.shadowColor = '#a7f4df';
-        ctx.shadowBlur = strand % 2 ? 12 : 20;
-        ctx.stroke();
-      }
-      for (let i = 0; i < 7; i++) {
-        const a = now * 0.004 + i * Math.PI * 2 / 7 + item.seed;
-        const r = expand * (0.42 + 0.5 * ((i % 3) / 2));
-        const x = item.x + Math.cos(a) * r;
-        const y = item.y + Math.sin(a) * r * 0.46 - 10;
-        ctx.globalAlpha = fade * 0.8;
-        ctx.fillStyle = i % 2 ? '#f9edc8' : '#b1f7e2';
-        ctx.shadowBlur = 9;
-        ctx.beginPath();
-        ctx.ellipse(x, y, 2.3, 5.5, a, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-    whirlwinds.splice(0, whirlwinds.length, ...keep);
   }
 
   function drawFeedback(now) {
@@ -207,9 +156,10 @@
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     spellVfx.update(dt);
     spellVfx.draw(ctx, { left: -200, right: innerWidth + 200, top: -200, bottom: innerHeight + 200 });
-    drawVortex(now);
+    chuksaVfx.update(dt);
+    chuksaVfx.draw(ctx, { left: -200, right: innerWidth + 200, top: -200, bottom: innerHeight + 200 });
     drawFeedback(now);
-    if (now < activeUntil || whirlwinds.length || feedbackItems.length) raf = requestAnimationFrame(frame);
+    if (now < activeUntil || feedbackItems.length) raf = requestAnimationFrame(frame);
     else last = 0;
   }
 

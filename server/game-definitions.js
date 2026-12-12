@@ -27,6 +27,8 @@ export function parseGameDefinitions(source){
   const procSource=procAt>=0&&procEnd>procAt?source.slice(procAt,procEnd):'';
   const procRules=Object.fromEntries([...procSource.matchAll(/([A-Za-z0-9_]+):\[\s*((?:\d+(?:\.\d*)?|\.\d+))\s*,\s*((?:\d+(?:\.\d*)?|\.\d+))\s*,\s*(\d+)\s*,'([^']+)','([^']+)'\]/g)].map(m=>[m[1],{initial:Number(m[2]),max:Number(m[3]),cooldownMs:Number(m[4]),trigger:m[5],group:m[6]}]));
   for(const id of ['rapid_arrows','focus','piercing_arrow','swift','meteor_arrows'])if(procRules[id])Object.assign(procRules[id],{initial:.09,max:.25});
+  const chuksa=catalog.skills?.find(k=>k.id==='whirlwind');if(chuksa)chuksa.name='축사경';
+  const chuksaManual=catalog.items?.manual_whirlwind;if(chuksaManual)chuksaManual.name='축사경 기술서';
   const focus=catalog.skills?.find(k=>k.id==='focus');if(focus)Object.assign(focus,{effectKey:'hit',amount:10,durationMs:20000});
   const swift=catalog.skills?.find(k=>k.id==='swift');if(swift)Object.assign(swift,{effectKey:'dodge',amount:10,durationMs:20000});
   const spawns=(meta.spawns||[]).flatMap(s=>{
