@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {worldApi} from '../server/world-api.js';
+import {worldApi,pickupRadius} from '../server/world-api.js';
 import {randomBytes} from 'node:crypto';
 import {hashToken} from '../auth/session.js';
 
@@ -14,4 +14,4 @@ test('character save is scoped to the authenticated selected character',async()=
 
 test('character save rejects invalid monster health',async()=>{const token=randomBytes(32).toString('base64url'),db={query:async sql=>sql.includes('FROM smd_sessions')?{rows:[{account_id:'a',selected_character:'c'}]}:sql.includes('FROM smd_characters')?{rows:[{id:'c',name:'테스트',account_id:'a'}],rowCount:1}:{rows:[]}};const save={format:'sinmyodam-local',version:1,s:{character:{},stats:{},skills:{},inventory:{},items:{},life:{pos:{x:1,y:2}}},monsters:[{id:'m1',hp:11,maxHP:10}]};const r=response();await worldApi(request(token,'PUT',JSON.stringify({save})),r,new URL('http://localhost/api/world/save'),db);assert.equal(r.out.code,400)});
 
-test('runtime constants keep the safe pickup radius and priority window',async()=>{const fs=await import('node:fs/promises');const [api,client]=await Promise.all([fs.readFile(new URL('../server/world-api.js',import.meta.url),'utf8'),fs.readFile(new URL('../client/game-enhancements.js',import.meta.url),'utf8')]);assert.match(api,/>1\.5/);assert.match(api,/interval '60 seconds'/);assert.match(client,/>1\.5/)});
+test('runtime constants keep the safe pickup radius and priority window',async()=>{const fs=await import('node:fs/promises');const [api,client]=await Promise.all([fs.readFile(new URL('../server/world-api.js',import.meta.url),'utf8'),fs.readFile(new URL('../client/game-enhancements.js',import.meta.url),'utf8')]);assert.equal(pickupRadius('test_sword','c','c'),1.5);assert.equal(pickupRadius('test_bow','c','c'),8);assert.equal(pickupRadius('test_bow','other','c'),1.5);assert.equal(pickupRadius('test_bow',null,'c'),1.5);assert.match(api,/interval '60 seconds'/);assert.match(client,/radius=bow&&String\(d\.ownerCharacterId\)===String\(identity\.characterId\)\?8:1\.5/)});

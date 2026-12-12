@@ -2,6 +2,7 @@ import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive,resolveChargedWeapon,resolveBellCharge,skillWeaponFit} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
 import {deriveCombatStats} from './combat-stats.js';
+import {companionRoster,companionSupportTargets,COMPANION_SUPPORT} from './companion-runtime.js';
 import {enqueueBladeCombo,enqueueSkillHits} from './timed-hits.js';
 import {planSkillHits} from './skill-impact-plan.js';
 import {skillEligibility,skillMpCost,skillTargets,skillSearchRadius} from './combat-skills.js';
@@ -21,6 +22,7 @@ async function readCombatJson(req,maxBytes){
   try{return JSON.parse(decoded.toString('utf8')||'{}')}catch{throw err('JSON 오류',400)}
 }
 let nextRapidDiagnosticAt=0;
+export function pickupRadius(weapon,ownerId,characterId,defs){return (weapon==='test_bow'||defs?.catalog?.weapons?.[weapon]?.group==='bow')&&characterId!=null&&String(ownerId)===String(characterId)?8:1.5}
 const cookie=(req,name='smd_session')=>new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie||'')?.[1]||null;
 async function user(db,req){const t=cookie(req);if(!t)return null;const r=await db.query('SELECT s.account_id,s.selected_character,a.email FROM smd_sessions s JOIN smd_accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND (a.banned_until IS NULL OR a.banned_until<now())',[hashToken(t)]);return r.rows[0]||null}
 const err=(message,code=400)=>Object.assign(Error(message),{code});
@@ -162,6 +164,12 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
       // The requesting client must execute the original village-return action before applying restored HP.
       return json(res,200,revived)
     }
+    if(req.method==='GET'&&u.pathname==='/api/world/companions'){
+      const saved=(await db.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1',[c.id])).rows[0]?.save_data;
+      if(!defs?.companions||!saved)return json(res,409,{success:false,error:'동행 데이터를 확인할 수 없습니다.'});
+      const now=Date.now(),roster=companionRoster(saved,defs,now),support=Object.entries(COMPANION_SUPPORT).map(([id,cfg])=>({id,name:cfg.name,targets:companionSupportTargets(saved,defs,id,now)}));
+      return json(res,200,{success:true,roster,support});
+    }
     if(u.pathname==='/api/world/save'){
       if(req.method==='GET'){
         const r=await db.query('SELECT save_data AS save,save_version AS version,updated_at AS "updatedAt" FROM smd_character_saves WHERE character_id=$1',[c.id]);
@@ -199,7 +207,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         if(!d)throw err('아이템이 없습니다.',404);
         if(d.picked_at)throw err('이미 다른 이용자가 습득했습니다.',409);
         const pres=(await px.query(`SELECT p.zone_id,p.x,p.y,r.hp,s.save_data->'s'->>'weapon' AS weapon FROM smd_character_presence p JOIN smd_character_runtime r ON r.character_id=p.character_id LEFT JOIN smd_character_saves s ON s.character_id=p.character_id WHERE p.character_id=$1`,[c.id])).rows[0];
-        const radius=(defs?.catalog?.weapons?.[pres?.weapon]?.group==='bow'||pres?.weapon==='test_bow')&&String(d.owner_character_id)===String(c.id)?8:1.5;
+        const radius=pickupRadius(pres?.weapon,d.owner_character_id,c.id,defs);
         if(!pres||!(Number(pres.hp)>0)||pres.zone_id!==d.zone_id||Math.hypot(pres.x-d.x,pres.y-d.y)>radius)throw err('아이템에 더 가까이 이동하세요.',409);
         let party=null,receivers=[String(c.id)];
         if(d.owner_party_id){
