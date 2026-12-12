@@ -211,7 +211,39 @@
     chargeFill.style.width=(active?Math.min(100,(q.activeUntil-now)/200):cooling?0:q.charge)+'%';
   };
   window.addEventListener('smd-weapon-charge',e=>{cacheCharge(e.detail);paintCharge()});
-  const chargeTimer=setInterval(paintCharge,250);
+  // Bell empowerment is visual only. Its clock and activation come from server charge state.
+  const bellAura=document.createElement('canvas');bellAura.id='smdBellAura';bellAura.hidden=true;
+  bellAura.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9';
+  document.body.append(bellAura);
+  const auraCtx=bellAura.getContext('2d');let auraFrame=0,lastAura=0;
+  function bellAuraActive(){
+    const q=chargeCache.get('bell'),s=window.localTest?.state;
+    return !!(finished&&auraCtx&&s?.weapon==='test_bell'&&Number(s.hp)>0&&q?.activeUntil>Date.now()+serverClockOffset&&!document.hidden);
+  }
+  function drawBellAura(t){
+    auraFrame=0;
+    if(!bellAuraActive()){bellAura.hidden=true;return}
+    auraFrame=requestAnimationFrame(drawBellAura);
+    if(t-lastAura<32)return;lastAura=t;
+    const point=position(),p=window.__smdBellProjectWorld?.(point.x,point.y),g=document.getElementById('game');
+    if(!p||!g||!Number.isFinite(p.x)||!Number.isFinite(p.y)){bellAura.hidden=true;return}
+    const d=Math.min(devicePixelRatio||1,1.25),w=Math.round(innerWidth*d),hh=Math.round(innerHeight*d);
+    if(bellAura.width!==w||bellAura.height!==hh){bellAura.width=w;bellAura.height=hh}
+    bellAura.hidden=false;auraCtx.setTransform(d,0,0,d,0,0);auraCtx.clearRect(0,0,innerWidth,innerHeight);
+    if(p.x<-70||p.y<-70||p.x>innerWidth+70||p.y>innerHeight+70)return;
+    const x=p.x,y=p.y-12,phase=t/950,glow=auraCtx.createRadialGradient(x,y,3,x,y,38);
+    glow.addColorStop(0,'rgba(132,211,232,0.10)');glow.addColorStop(.55,'rgba(96,177,205,0.16)');glow.addColorStop(1,'rgba(79,140,175,0)');
+    auraCtx.fillStyle=glow;auraCtx.fillRect(x-38,y-38,76,76);
+    for(let i=0;i<6;i++){const angle=phase+i*Math.PI/3,r=20+3*Math.sin(phase+i);
+      auraCtx.beginPath();auraCtx.fillStyle='rgba(139,211,231,'+(.25+.18*Math.sin(phase+i))+')';
+      auraCtx.arc(x+Math.cos(angle)*r,y+Math.sin(angle)*r*.58-6*Math.sin(phase+i),1.2,0,Math.PI*2);auraCtx.fill();
+    }
+  }
+  function refreshBellAura(){if(bellAuraActive()){if(!auraFrame)auraFrame=requestAnimationFrame(drawBellAura)}else{if(auraFrame)cancelAnimationFrame(auraFrame);auraFrame=0;bellAura.hidden=true}}
+  const chargeTimer=setInterval(()=>{paintCharge();refreshBellAura()},250);
+  window.addEventListener('smd-weapon-charge',refreshBellAura);
+  document.addEventListener('visibilitychange',refreshBellAura);
+  window.addEventListener('beforeunload',()=>{if(auraFrame)cancelAnimationFrame(auraFrame);bellAura.remove()},{once:true});
   window.addEventListener('beforeunload',()=>clearInterval(chargeTimer),{once:true});
   const gourdTameGate=setInterval(()=>{const button=document.getElementById('tameAction32');if(!button)return;const state=window.localTest?.state;button.hidden=state?.weapon!=='test_gourd';},250);
   window.addEventListener('beforeunload',()=>{clearInterval(gourdTameGate);menuIconObserver.disconnect()},{once:true});
