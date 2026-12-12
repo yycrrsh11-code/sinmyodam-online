@@ -299,7 +299,7 @@
     chargeLabel.textContent='동행 '+q.used+'/'+q.capacity+'칸';
     tameSlots.replaceChildren(...q.states.map(state=>{
       const slot=document.createElement('span');
-      slot.style.cssText='flex:1;min-width:0;border-radius:2px;border:1px solid #a98c58;background:'+(state==='occupied'?'#668d82':'#ded3b9')+';box-shadow:inset 0 1px 1px #fff4';
+      slot.style.cssText='flex:1;min-width:0;aspect-ratio:1;border-radius:3px;border:1px solid #a98c58;background-color:'+(state==='occupied'?'#668d82':'#ded3b9')+';background-image:url(/assets/ui-icons/gourd-slot.svg);background-size:cover;background-position:center;background-repeat:no-repeat;opacity:'+(state==='occupied'?'1':'0.42')+';box-shadow:inset 0 1px 1px #fff4';
       return slot;
     }));
     tameSlots.setAttribute('role','img');tameSlots.setAttribute('aria-label','동행 슬롯 '+q.used+'칸 사용, 최대 '+q.capacity+'칸');
