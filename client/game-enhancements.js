@@ -260,7 +260,7 @@
 
   // Replace the artwork in each native menu tile. Do not prepend a second icon:
   // that caused overlapping artwork on mobile.
-  window.uxIcons3=Object.freeze({
+  const menuIconSources=Object.freeze({
     stat:'/assets/ui-icons/character.webp', gear:'/assets/ui-icons/equipment.webp',
     bag:'/assets/ui-icons/bag.webp', tech:'/assets/ui-icons/technique.webp',
     combat:'/assets/ui-icons/combat-training.webp', life:'/assets/ui-icons/life-training.webp',
@@ -269,10 +269,26 @@
     codex:'/assets/ui-icons/bestiary.webp', map:'/assets/ui-icons/world-map.webp',
     residents:'/assets/ui-icons/residents.webp', party63:'/assets/ui-icons/party.webp'
   });
+  const menuIcons14=Object.freeze(Object.fromEntries(
+    Object.entries(menuIconSources).map(([key,url])=>[key,url+'?v=menu14-20261212'])
+  ));
+  let activeIcons14=menuIcons14;
+  Object.defineProperty(window,'uxIcons3',{
+    configurable:true,
+    get:()=>activeIcons14,
+    set:incoming=>{activeIcons14={...(incoming && typeof incoming==='object'?incoming:{}),...menuIcons14}}
+  });
   const iconStyle=document.createElement('style');
   iconStyle.textContent='#paper .menuGrid115 button .menuArt115{width:34px!important;height:34px!important;object-fit:contain} @media(max-width:600px){#paper .menuGrid115 button .menuArt115{width:30px!important;height:30px!important}}';
   document.head.append(iconStyle);
-  const menuIconObserver=new MutationObserver(()=>{const img=document.querySelector('.menuGrid115 .menuArt115[src*="e97ea57ccf2055e5898befee9bb486bd291c103dcb83ac7b8e1ef32ad85c2af0"]');if(img&&img.getAttribute('src')?.includes('e97ea57ccf2055e5898befee9bb486bd291c103dcb83ac7b8e1ef32ad85c2af0'))img.src=window.uxIcons3.party63;});
+  const menuIconObserver=new MutationObserver(()=>{
+    for(const button of document.querySelectorAll('.menuGrid115 button')){
+      const key=button.getAttribute('data-open115')||(button.hasAttribute('data-elixir52')?'elixir52':null);
+      const img=button.querySelector('img.menuArt115');
+      const desired=menuIcons14[key];
+      if(img&&desired&&img.getAttribute('src')!==desired)img.setAttribute('src',desired);
+    }
+  });
   menuIconObserver.observe(document.documentElement,{subtree:true,childList:true});
   // Small read-only gauge: only server-confirmed state, no speculative damage.
   const chargeNames={test_sword:['blade','검기','#b34c45'],test_spear:['spear','창기','#b9914e'],test_bell:['bell','영력','#72b8d6']},chargeCache=new Map();
