@@ -1,6 +1,7 @@
 import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive,resolveChargedWeapon,resolveBellCharge} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
+import {splitPartyDrop,partyMasteryMultiplier} from './party-rewards.js';
 import {gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
 
@@ -21,7 +22,7 @@ const err=(message,code=400)=>Object.assign(Error(message),{code});
 async function character(db,u){if(!u?.selected_character)throw err('캐릭터를 선택하세요.',409);const r=await db.query('SELECT id,name,account_id FROM smd_characters WHERE id=$1 AND account_id=$2',[u.selected_character,u.account_id]);if(!r.rowCount)throw err('캐릭터 세션이 없습니다.',401);return r.rows[0]}
 async function partyState(db,c){const r=await db.query(`SELECT p.id,p.leader_character_id,m.character_id,c2.name,pr.online,pr.zone_id,pr.x,pr.y,rt.hp,rt.max_hp,rt.mp,rt.max_mp,rt.combat_state
  FROM smd_world_party_members m JOIN smd_world_parties p ON p.id=m.party_id JOIN smd_characters c2 ON c2.id=m.character_id
- LEFT JOIN smd_character_presence pr ON pr.character_id=m.character_id LEFT JOIN smd_character_runtime rt ON rt.character_id=m.character_id WHERE m.party_id=(SELECT party_id FROM smd_world_party_members WHERE character_id=$1) ORDER BY m.joined_at`,[c.id]);const invites=await db.query(`SELECT i.id,i.party_id,c.name AS from_name FROM smd_world_party_invites i JOIN smd_characters c ON c.id=i.from_character_id WHERE i.to_character_id=$1 AND i.accepted_at IS NULL AND i.expires_at>now() ORDER BY i.created_at DESC`,[c.id]);return {partyId:r.rows[0]?.id||null,selfId:c.id,members:r.rows.map(x=>({id:x.character_id,name:x.name,leader:String(x.leader_character_id)===String(x.character_id),online:x.online,zoneId:x.zone_id,x:Number(x.x)||0,y:Number(x.y)||0,hp:Number(x.hp)||0,maxHp:Number(x.max_hp)||0,mp:Number(x.mp)||0,maxMp:Number(x.max_mp)||0,combatState:x.combat_state||'idle'})),invites:invites.rows.map(x=>({id:x.id,partyId:x.party_id,fromName:x.from_name}))}}
+ LEFT JOIN smd_character_presence pr ON pr.character_id=m.character_id LEFT JOIN smd_character_runtime rt ON rt.character_id=m.character_id WHERE m.party_id=(SELECT party_id FROM smd_world_party_members WHERE character_id=$1) ORDER BY m.joined_at`,[c.id]);const invites=await db.query(`SELECT i.id,i.party_id,c.name AS from_name FROM smd_world_party_invites i JOIN smd_characters c ON c.id=i.from_character_id WHERE i.to_character_id=$1 AND i.accepted_at IS NULL AND i.expires_at>now() ORDER BY i.created_at DESC`,[c.id]);const members=r.rows.map(x=>({id:x.character_id,name:x.name,leader:String(x.leader_character_id)===String(x.character_id),online:x.online,zoneId:x.zone_id,x:Number(x.x)||0,y:Number(x.y)||0,hp:Number(x.hp)||0,maxHp:Number(x.max_hp)||0,mp:Number(x.mp)||0,maxMp:Number(x.max_mp)||0,combatState:x.combat_state||'idle'}));return {partyId:r.rows[0]?.id||null,selfId:c.id,members,multiplier:partyMasteryMultiplier(members,c.id),invites:invites.rows.map(x=>({id:x.id,partyId:x.party_id,fromName:x.from_name}))}}
 
 function validateSave(s,defs){const maxMonsters=Math.max(500,Math.min(10000,(defs?.spawns?.length||0)+256));
         if(!s||s.format!=='sinmyodam-local'||s.version!==1||!s.s||typeof s.s!=='object'||Array.isArray(s.s)||!s.s.character||typeof s.s.stats!=='object'||typeof s.s.skills!=='object'||typeof s.s.inventory!=='object'||typeof s.s.items!=='object'||!s.s.life?.pos||!Array.isArray(s.monsters)||s.monsters.length>maxMonsters)throw err('캐릭터 저장 데이터 형식이 올바르지 않습니다.');
@@ -183,7 +184,40 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     }
     const pickup=u.pathname.match(/^\/api\/world\/drops\/([0-9a-f-]{36})\/pickup$/);
     if(req.method==='POST'&&pickup){
-      const id=pickup[1],px=await db.connect();try{await px.query('BEGIN');const d=(await px.query('SELECT * FROM smd_world_drops WHERE id=$1 FOR UPDATE',[id])).rows[0];if(!d)throw err('아이템이 없습니다.',404);if(d.picked_at)throw err('이미 다른 이용자가 습득했습니다.',409);const pres=(await px.query('SELECT zone_id,x,y FROM smd_character_presence WHERE character_id=$1',[c.id])).rows[0];if(!pres||pres.zone_id!==d.zone_id||Math.hypot(pres.x-d.x,pres.y-d.y)>1.5)throw err('아이템에 더 가까이 이동하세요.',409);if(d.priority_until&&new Date(d.priority_until)>new Date()&&d.owner_character_id!==c.id){const same=await px.query('SELECT 1 FROM smd_world_party_members a JOIN smd_world_party_members b ON b.party_id=a.party_id WHERE a.character_id=$1 AND b.character_id=$2',[c.id,d.owner_character_id]);if(!same.rowCount)throw err('아직 다른 이용자의 드롭 우선권입니다.',409)}const inv=(await px.query('SELECT COALESCE(sum(quantity),0)::int AS total,count(*)::int AS kinds FROM smd_character_inventory WHERE character_id=$1',[c.id])).rows[0];if(inv.kinds>=100||inv.total>=9999)throw err('인벤토리가 가득 찼습니다.',409);const party=d.owner_party_id?(await px.query('SELECT m.character_id FROM smd_world_party_members m JOIN smd_character_presence p ON p.character_id=m.character_id WHERE m.party_id=$1 AND p.online=true AND p.zone_id=$2 AND hypot(p.x-$3,p.y-$4)<=12 ORDER BY m.joined_at',[d.owner_party_id,d.zone_id,d.x,d.y])).rows:[];const receivers=party.length?party:[{character_id:c.id}];const counts=new Map(receivers.map(x=>[x.character_id,0]));for(let i=0;i<d.quantity;i++){const receiver=receivers[i%receivers.length].character_id;counts.set(receiver,(counts.get(receiver)||0)+1)}for(const [receiver,n] of counts){if(n>0)await px.query('INSERT INTO smd_character_inventory(character_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(character_id,item_key) DO UPDATE SET quantity=smd_character_inventory.quantity+EXCLUDED.quantity,updated_at=now()',[receiver,d.item_key,n])}await px.query('UPDATE smd_world_drops SET picked_by=$1,picked_at=now() WHERE id=$2',[c.id,id]);await px.query('COMMIT');return json(res,200,{success:true,itemKey:d.item_key,quantity:d.quantity,receivers:[...counts.entries()].filter(([,n])=>n>0).map(([characterId,n])=>({characterId,quantity:n}))})}catch(e){await px.query('ROLLBACK');throw e}finally{px.release()}
+      const id=pickup[1],px=await db.connect();let result;
+      try{
+        await px.query('BEGIN');
+        const d=(await px.query('SELECT * FROM smd_world_drops WHERE id=$1 FOR UPDATE',[id])).rows[0];
+        if(!d)throw err('아이템이 없습니다.',404);
+        if(d.picked_at)throw err('이미 다른 이용자가 습득했습니다.',409);
+        const pres=(await px.query('SELECT p.zone_id,p.x,p.y,r.hp FROM smd_character_presence p JOIN smd_character_runtime r ON r.character_id=p.character_id WHERE p.character_id=$1',[c.id])).rows[0];
+        if(!pres||!(Number(pres.hp)>0)||pres.zone_id!==d.zone_id||Math.hypot(pres.x-d.x,pres.y-d.y)>1.5)throw err('아이템에 더 가까이 이동하세요.',409);
+        let party=null,receivers=[String(c.id)];
+        if(d.owner_party_id){
+          // Lock only this party's distribution cursor; no lock on combat.
+          party=(await px.query('SELECT id,loot_cursor FROM smd_world_parties WHERE id=$1 FOR UPDATE',[d.owner_party_id])).rows[0];
+          if(party){
+            const all=(await px.query(`SELECT m.character_id,p.online,p.zone_id,p.x,p.y,r.hp FROM smd_world_party_members m LEFT JOIN smd_character_presence p ON p.character_id=m.character_id LEFT JOIN smd_character_runtime r ON r.character_id=m.character_id WHERE m.party_id=$1 ORDER BY m.joined_at,m.character_id`,[party.id])).rows;
+            const eligible=all.filter(x=>x.online&&x.zone_id===d.zone_id&&Number(x.hp)>0&&Math.hypot(Number(x.x)-d.x,Number(x.y)-d.y)<=12).map(x=>String(x.character_id));
+            if(all.some(x=>String(x.character_id)===String(d.owner_character_id))&&eligible.includes(String(c.id)))receivers=eligible.slice(0,2);
+            else party=null;
+          }
+        }
+        if(d.priority_until&&new Date(d.priority_until)>new Date()&&String(d.owner_character_id)!==String(c.id)&&!party)throw err('아직 다른 이용자의 드롭 우선권입니다.',409);
+        const {shares,nextCursor}=splitPartyDrop(Number(d.quantity),receivers,party?.loot_cursor||0);
+        // Acquire recipient locks in stable order, check each bag before writing.
+        await px.query('SELECT id FROM smd_characters WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[shares.map(v=>v.characterId)]);
+        for(const share of shares){
+          const inv=(await px.query('SELECT COALESCE(sum(quantity),0)::int AS total,count(*) FILTER (WHERE quantity>0)::int AS kinds,COALESCE(max(quantity) FILTER (WHERE item_key=$2),0)::int AS existing FROM smd_character_inventory WHERE character_id=$1',[share.characterId,d.item_key])).rows[0];
+          if(Number(inv.total)+share.quantity>9999||(!Number(inv.existing)&&Number(inv.kinds)>=100))throw err('분배받을 파티원의 인벤토리가 가득 찼습니다.',409);
+        }
+        for(const share of shares)await px.query('INSERT INTO smd_character_inventory(character_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(character_id,item_key) DO UPDATE SET quantity=smd_character_inventory.quantity+EXCLUDED.quantity,updated_at=now()',[share.characterId,d.item_key,share.quantity]);
+        if(party&&receivers.length===2)await px.query('UPDATE smd_world_parties SET loot_cursor=$2 WHERE id=$1',[party.id,nextCursor]);
+        await px.query('UPDATE smd_world_drops SET picked_by=$1,picked_at=now() WHERE id=$2',[c.id,id]);await px.query('COMMIT');
+        result={success:true,dropId:id,itemKey:d.item_key,quantity:d.quantity,receivers:shares};
+      }catch(e){await px.query('ROLLBACK');throw e}finally{px.release()}
+      for(const share of result.receivers)if(String(share.characterId)!==String(c.id))try{worldServer?.message(share.characterId,{type:'partyLootReceived',dropId:result.dropId,itemKey:result.itemKey,quantity:share.quantity})}catch{}
+      return json(res,200,result);
     }
     if(req.method==='GET'&&u.pathname==='/api/party')return json(res,200,await partyState(db,c));
     if(req.method==='POST'&&['/api/party/invite','/api/party/accept','/api/party/decline','/api/party/leave'].includes(u.pathname)){
