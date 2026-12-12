@@ -50,7 +50,8 @@ export function parseGameDefinitions(source){
     return [{id:s.id,zoneId:String(s.region||'field'),monsterId:s.monsterId,name:String(meta.assets?.[s.monsterId]?.name||s.monsterId),x:Number(s.x),y:Number(s.y),respawnMs:Math.max(5000,Math.min(120000,Number(s.respawnMs)||15000))}];
   }).filter(s=>Number.isFinite(s.x)&&Number.isFinite(s.y));
   const profiles=Object.entries(content.profiles||{}).map(([id,p])=>({id,hp:Number(p.hp),attack:Number(p.attack),defense:Number(p.defense),risk:Number(p.risk)||0,intervalMs:Math.max(500,Math.min(30000,Number(p.intervalMs)||2400)),attackRange:Math.max(.5,Math.min(12,Number(p.attackRange)||1.5)),attackType:p.attackType||([2,5,6,7,10,11,14,22,26,28,29,37,38,39].includes(Number(id.split('_').pop()))?'magic':'physical'),rank:String(p.rankV3||'일반'),category:String(p.category||'other')})).filter(p=>Number.isFinite(p.hp)&&p.hp>0&&Number.isFinite(p.attack)&&Number.isFinite(p.defense));
-  return {profiles,spawns,balance,catalog,equipment,procRules};
+  let procTiming={};if(source.includes('const PROC_TIMING138='))procTiming=readJsonAfter(source,'const PROC_TIMING138=');
+  return {profiles,spawns,balance,catalog,equipment,procRules,procTiming};
 }
 
 export async function loadGameDefinitions(root){

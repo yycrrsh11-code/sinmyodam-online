@@ -106,7 +106,7 @@ export function calculateProcDamage(save,skill,defs,defense=0,rng=Math.random){
  const kind=skill.attackStat==='magic'?'magic':skill.attackStat==='ranged'?'ranged':'melee',physical=kind!=='magic',d=deriveCombatStats(save,defs);
  if(!Number.isFinite(d[kind])||d[kind]<=0)return{error:'attack'};
  const accuracy=physical?d.phit:d.mhit,critChance=physical?d.pcrit:d.mcrit,mastery=Number(s.learned?.[skill.id]?.value)||0;
- let damage=0,hits=0;const count=Math.max(1,Math.min(20,Math.floor(Number(skill.hits)||1)));
- for(let i=0;i<count;i++){if(rng()*100>=accuracy)continue;const crit=rng()*100<critChance?(physical?d.pcritDamage:d.mcritDamage)/100:1;damage+=damageForHit(save,defs,skill,kind,crit,defense,d,fit);hits++}
- return{damage,hits,mastery,accuracy,critChance};
+ let damage=0,hits=0,hitDetails=[];const count=Math.max(1,Math.min(20,Math.floor(Number(skill.hits)||1)));
+ for(let i=0;i<count;i++){if(rng()*100>=accuracy){hitDetails.push({damage:0,crit:false});continue}const critical=rng()*100<critChance,crit=critical?(physical?d.pcritDamage:d.mcritDamage)/100:1,amount=damageForHit(save,defs,skill,kind,crit,defense,d,fit);damage+=amount;hits++;hitDetails.push({damage:amount,crit:critical})}
+ return{damage,hits,mastery,accuracy,critChance,hitDetails};
 }

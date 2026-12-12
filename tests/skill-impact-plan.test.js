@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {skillImpactTimes,planSkillHits} from '../server/skill-impact-plan.js';
+const defs={balance:{arena:{testHitIntervalMs:180,testProjectileDelayMs:180}},procTiming:{rapid_arrows:{shots:[{launch:40,speed:22},{launch:220,speed:23},{launch:400,speed:24.5}]},whirlwind:[680,1120,1560],thunder_seal:[1050,1450,1850,2250,2650]}};
+test('rapid arrows preserve original launch offsets and projectile travel',()=>{assert.deepEqual(skillImpactTimes({id:'rapid_arrows',hits:3},4.4,defs),[240,411,580])});
+test('whirlwind uses exact original timings; misses preserve hit spacing',()=>{const jobs=planSkillHits({id:'whirlwind',hits:3},{hitDetails:[{damage:10},{damage:0},{damage:20,crit:true}]},0,1,defs,1000);assert.deepEqual(jobs.map(x=>[x.index,x.dueAt,x.damage]),[[1,1680,10],[3,2560,20]])});
+test('Hangma single hit falls back to original single-hit timing and 8 mastery-scaled ticks',()=>{const s={id:'thunder_seal',hits:1,damageOverTime:{durationMs:8000,intervalMs:1000,maxPerTickRatio:.05}};const jobs=planSkillHits(s,{hitDetails:[{damage:200}]},100,1,defs,1000);assert.equal(jobs.length,9);assert.equal(jobs[1].damage,10);assert.equal(jobs[8].dueAt,9000);assert.equal(planSkillHits(s,{hitDetails:[{damage:200}]},0,1,defs,1000).length,1)});
+test('golden snake circle applies five ticks of 30 percent attack coefficient relative to 180 percent initial hit',()=>{const jobs=planSkillHits({id:'barrier',hits:1,damageOverTime:{durationMs:5000,intervalMs:1000,perHitCoefficient:1/6}},{hitDetails:[{damage:180}]},0,1,defs,1000);assert.equal(jobs.length,6);assert.equal(jobs[1].damage,30);assert.equal(jobs.at(-1).dueAt,6000)});
+test('no damage over time on missed hit',()=>{assert.deepEqual(planSkillHits({hits:1,damageOverTime:{durationMs:8000,intervalMs:1000,maxPerTickRatio:.05}},{hitDetails:[{damage:0}]},100,1,defs,1000),[])});
