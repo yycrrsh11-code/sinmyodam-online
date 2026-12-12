@@ -191,7 +191,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         const d=(await px.query('SELECT * FROM smd_world_drops WHERE id=$1 FOR UPDATE',[id])).rows[0];
         if(!d)throw err('아이템이 없습니다.',404);
         if(d.picked_at)throw err('이미 다른 이용자가 습득했습니다.',409);
-        const pres=(await px.query('SELECT p.zone_id,p.x,p.y,r.hp,s.save_data->'s'->>'weapon' AS weapon FROM smd_character_presence p JOIN smd_character_runtime r ON r.character_id=p.character_id LEFT JOIN smd_character_saves s ON s.character_id=p.character_id WHERE p.character_id=$1',[c.id])).rows[0];
+        const pres=(await px.query(`SELECT p.zone_id,p.x,p.y,r.hp,s.save_data->'s'->>'weapon' AS weapon FROM smd_character_presence p JOIN smd_character_runtime r ON r.character_id=p.character_id LEFT JOIN smd_character_saves s ON s.character_id=p.character_id WHERE p.character_id=$1`,[c.id])).rows[0];
         const radius=(defs?.catalog?.weapons?.[pres?.weapon]?.group==='bow'||pres?.weapon==='test_bow')&&String(d.owner_character_id)===String(c.id)?8:1.5;
         if(!pres||!(Number(pres.hp)>0)||pres.zone_id!==d.zone_id||Math.hypot(pres.x-d.x,pres.y-d.y)>radius)throw err('아이템에 더 가까이 이동하세요.',409);
         let party=null,receivers=[String(c.id)];
