@@ -12,7 +12,7 @@ export function companionCatalog(profiles,reference,specials){
  for(const [id,q] of Object.entries(specials||{})){
   const t=profiles?.[id]?.tameRuleV3;if(!t||t.tame_status!=='허용'||!Number.isFinite(q.baseAttack38))continue;
   const req=Number(t.required_taming),slots=Number(t.slots);if(!Number.isInteger(req)||req<0||!Number.isInteger(slots)||slots<1||slots>5)continue;
-  result[id]={name:t.name_match,required:req,slots,base:{hp:Math.round(reference.hp*q.hpPct/100),attack:q.baseAttack38,defense:reference.pdef*q.defPct/100,magicDefense:reference.mdef*q.mdefPct/100,intervalMs:q.intervalMs},special:q};
+  result[id]={name:t.name_match,required:req,slots,chance:Number(t.base_success_pct_trial)/100,seconds:Number(t.channel_seconds),base:{hp:Math.round(reference.hp*q.hpPct/100),attack:q.baseAttack38,defense:reference.pdef*q.defPct/100,magicDefense:reference.mdef*q.mdefPct/100,intervalMs:q.intervalMs},special:q};
  }return result;
 }
 export function companionCapacity(save){return Math.min(5,1+Math.floor(clamp(n(save?.s?.skills?.['요괴술']),0,100)/20))}
