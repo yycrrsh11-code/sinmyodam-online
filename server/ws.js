@@ -92,7 +92,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
       }
       if(m.type==='combatEvent'&&m.event&&typeof m.event.id==='string'){
         const now=Date.now();if(now-peer.combatWindow>1000){peer.combatWindow=now;peer.combatCount=0}if(peer.combatCount++>18)return;
-        const e=m.event;if(!['start','impact'].includes(e.phase)||e.id.length>80)return;
+        const e=m.event;if(!['start','impact'].includes(e.phase)||e.id.length>80||e.id==='bow_weakness')return;
         broadcast({type:'combatEvent',characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,event:{...e,sourceCharacterId:peer.characterId,sourceName:peer.name}});return;
       }
       if(m.type==='partyHeal'&&typeof m.targetId==='string'&&Number.isFinite(Number(m.amount))){

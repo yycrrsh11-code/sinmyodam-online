@@ -90,6 +90,44 @@
   function paintRemotes(){ const s=currentState(); const p=position(); const canvas=document.getElementById('game'); const scale=canvas&&canvas.width?Math.max(1,Math.min(2.2,canvas.clientWidth/canvas.width)):1; const cx=canvas?.clientWidth?canvas.clientWidth/2:innerWidth/2, cy=canvas?.clientHeight?canvas.clientHeight/2:innerHeight/2; for(const item of remotes.values()){item.x+=(item.targetX-item.x)*.32;item.y+=(item.targetY-item.y)*.32;item.el.hidden=item.zoneId!==zone(); if(item.el.hidden)continue; const dx=(item.x-p.x)*32*scale,dy=(item.y-p.y)*32*scale; item.el.style.left=`${cx+dx}px`;item.el.style.top=`${cy+dy}px`; } requestAnimationFrame(paintRemotes); }
   requestAnimationFrame(paintRemotes);
 
+  // Confirmed impact indicator: not a targeting control and not an HP bar.
+  function installWeaknessMarker(){
+    const markers=new Map(),seen=new Map();let raf=0;
+    const sheet=document.createElement('style');
+    sheet.textContent='.smd-weakness-marker{position:fixed;z-index:11;pointer-events:none;transform:translate(-50%,-100%);display:grid;justify-items:center;gap:2px;white-space:nowrap;color:#e9c675;text-shadow:0 1px 2px #231910,1px 0 2px #231910,-1px 0 2px #231910;font:700 11px system-ui,sans-serif}.smd-weakness-cross{width:16px;height:16px;border:1px solid #ebcb82;border-radius:50%;position:relative;box-shadow:0 0 4px #372718}.smd-weakness-cross:before,.smd-weakness-cross:after{content:"";position:absolute;background:#ebcb82;left:50%;top:50%;transform:translate(-50%,-50%)}.smd-weakness-cross:before{width:22px;height:1px}.smd-weakness-cross:after{width:1px;height:22px}';
+    document.head.append(sheet);
+    function remove(id){markers.get(id)?.el.remove();markers.delete(id)}
+    function draw(t){
+      raf=0;
+      for(const [id,m] of markers){
+        if(document.hidden||m.zoneId!==zone()||t>=m.end){remove(id);continue}
+        const mob=(window.localTest?.monsters||[]).find(x=>String(x.id)===m.targetId);
+        const generation=Number(mob?.deathCount);
+        if(mob&&Number.isFinite(generation)&&generation>m.deathCount){remove(id);continue}
+        const live=mob&&Number(mob.hp)>0&&Number.isFinite(mob.wx)&&Number.isFinite(mob.wy);
+        const loc=live?{x:mob.wx,y:mob.wy}:m.target;
+        let q=null;try{q=window.__smdProjectWorld?.(loc.x,loc.y)||window.__smdBellProjectWorld?.(loc.x,loc.y)}catch{}
+        const valid=q&&Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.x>=-20&&q.x<=innerWidth+20&&q.y>=0&&q.y<=innerHeight+20;
+        m.el.style.visibility=valid?'visible':'hidden';
+        if(valid){const age=(t-m.start)/m.duration;m.el.style.left=q.x+'px';m.el.style.top=(q.y-35-6*age)+'px';m.el.style.opacity=String(Math.min(1,Math.max(0,(1-age)*4)))}
+      }
+      if(markers.size)raf=requestAnimationFrame(draw);
+    }
+    function add(e){
+      if(!e||e.id!=='bow_weakness'||typeof e.eventId!=='string'||e.eventId.length>200||e.zoneId!==zone()||typeof e.targetId!=='string'||!Number.isFinite(e.target?.x)||!Number.isFinite(e.target?.y)||!Number.isFinite(e.deathCount)||document.hidden)return;
+      const now=performance.now();for(const [k,v] of seen)if(now-v>15000)seen.delete(k);
+      if(seen.has(e.eventId))return;seen.set(e.eventId,now);if(seen.size>256)seen.delete(seen.keys().next().value);
+      if(markers.size>=8)remove(markers.keys().next().value);
+      const el=document.createElement('div'),label=document.createElement('span'),cross=document.createElement('i');
+      el.className='smd-weakness-marker';label.textContent='약점 포착';cross.className='smd-weakness-cross';el.append(label,cross);el.style.visibility='hidden';document.body.append(el);
+      markers.set(e.eventId,{el,zoneId:e.zoneId,targetId:e.targetId,target:e.target,deathCount:e.deathCount,start:now,end:now+850,duration:850});
+      if(!raf)raf=requestAnimationFrame(draw);
+    }
+    window.addEventListener('smd-bow-weakness',e=>add(e.detail));
+    window.addEventListener('smd-world-message',e=>{const m=e.detail;if(m?.type==='combatEvent'&&m.characterId===null&&m.event?.id==='bow_weakness')add(m.event)});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;for(const id of markers.keys())remove(id)}});
+  }
+  installWeaknessMarker();
   const environmentBadge=document.createElement('div');
   environmentBadge.id='smd-environment-badge';
   environmentBadge.style.cssText='position:fixed;z-index:8;top:calc(env(safe-area-inset-top) + 4px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:2px 7px;border:1px solid #b99a5c;border-radius:999px;background:#101916c9;color:#f1dfba;font:600 9px system-ui,sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 1px 4px #0005';
