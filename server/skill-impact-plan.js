@@ -17,7 +17,7 @@ export function planSkillHits(skill,effect,mastery,distance,defs,now){
  const dot=skill.damageOverTime,last=jobs.at(-1);
  if(dot&&last){
   const interval=Math.max(100,Number(dot.intervalMs)||1000),duration=Math.min(15000,Math.max(0,Number(dot.durationMs)||0)),ratio=Number.isFinite(dot.perHitCoefficient)?dot.perHitCoefficient:Math.max(0,Math.min(100,Number(mastery)||0))/100*(Number(dot.maxPerTickRatio)||0),amount=Math.max(0,Math.round(last.damage*ratio));
-  if(amount>0)for(let tick=1;tick<=Math.min(20-jobs.length,Math.floor(duration/interval));tick++)jobs.push({index:times.length+tick,damage:amount,dueAt:last.dueAt+interval*tick,crit:false,dot:true});
+  if(amount>0)for(let tick=1;tick<=Math.min(20-times.length,Math.floor(duration/interval));tick++)jobs.push({index:times.length+tick,damage:amount,dueAt:last.dueAt+interval*tick,crit:false,dot:true});
  }
  return jobs;
 }

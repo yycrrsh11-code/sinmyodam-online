@@ -46,7 +46,7 @@ export async function applyNextTimedHit(db,world,now=Date.now()){
  }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
  if(result){
   const live=world.combatPosition?.(result.zoneId,result.id);if(live&&Number.isFinite(live.x)&&Number.isFinite(live.y)){result.x=live.x;result.y=live.y}
-  try{world.publishEntity(result);world.publishCombatEvent(result.zoneId,{id:job.skillId,phase:'impact',sourceCharacterId:String(job.characterId),requestId:job.requestId,eventId:job.requestId+':'+job.hitIndex,hit:job.hitIndex,at:now,target:{x:Number(result.x),y:Number(result.y)},targetId:String(result.id),damage:result.damage,critical:!!job.critical,dot:!!job.isDot})}catch(e){console.warn('Timed hit broadcast failed',e.code||e.name)}
+  try{world.publishEntity(result);world.publishCombatEvent(result.zoneId,{id:job.skillId,phase:'impact',sourceCharacterId:String(job.characterId),requestId:job.requestId,eventId:job.requestId+':'+job.hitIndex,hit:job.hitIndex,at:now,target:{x:Number(result.x),y:Number(result.y)},targetId:String(result.id),damage:result.damage,plannedDamage:Number(job.damage),critical:!!job.critical,dot:!!job.isDot})}catch(e){console.warn('Timed hit broadcast failed',e.code||e.name)}
  }
  return true;
 }
