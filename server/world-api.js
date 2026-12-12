@@ -1,6 +1,7 @@
 import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive,resolveChargedWeapon,resolveBellCharge} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
+import {applyBladeComboHit} from './blade-combo.js';
 import {gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
 
@@ -56,8 +57,9 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
       const bodyReadAt=Date.now();const tx=await db.connect();const poolAt=Date.now();let entity=null,extraEntities=[],result=null;
       try{
         await tx.query('BEGIN');
-        const prior=(await tx.query('SELECT result FROM smd_world_combat_requests WHERE character_id=$1 AND request_id=$2',[c.id,requestId])).rows[0];
-        if(prior){result=prior.result;await tx.query('COMMIT');return json(res,200,result)}
+        const prior=(await tx.query(`SELECT (SELECT result FROM smd_world_combat_requests WHERE character_id=$1 AND request_id=$2) AS result, EXISTS(SELECT 1 FROM smd_character_blade_combo WHERE character_id=$1 AND remaining>0 AND expires_at_ms>$3) AS combo_active`,[c.id,requestId,Date.now()])).rows[0];
+        if(prior?.result){result=prior.result;await tx.query('COMMIT');return json(res,200,result)}
+        if(prior?.combo_active)throw err('연참 진행 중입니다.',429);
         let saved,state;
         if(x.save&&x.position){
           validateSave(x.save,defs);const p=x.position;if(typeof p.zoneId!=='string'||p.zoneId.length>64||!Number.isFinite(p.x)||!Number.isFinite(p.y))throw err('위치가 올바르지 않습니다.');
@@ -121,13 +123,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
           chargeResult=resolveChargedWeapon(weapon.group,gauge?.charge,saved.save_data.s?.skills?.[weapon.training],basicDamage,chargeSkillHits);
           if(chargeResult){
             await tx.query('UPDATE smd_character_weapon_charge SET charge=$3 WHERE character_id=$1 AND weapon_group=$2',[c.id,weapon.group,chargeResult.charge]);
-            // Commit spear's single extra hit now. Sword combo damage waits
-            // for its separate timed-hit execution path; do not fake 4-5 hits.
             if(chargeResult.activation?.id==='pacheon_ilseomchang')damageMap.set(String(row.id),(damageMap.get(String(row.id))||0)+chargeResult.extraDamage);
-            if(chargeResult.activation?.id==='blade_combo'){
-              await tx.query('UPDATE smd_character_weapon_charge SET charge=100 WHERE character_id=$1 AND weapon_group=$2',[c.id,weapon.group]);
-              chargeResult={...chargeResult,charge:100,activation:null,extraDamage:0,comboReady:true};
-            }
           }
         }
         if(bellState){
@@ -136,11 +132,15 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         }
         const targetUpdates=[];
         for(const [id,target] of entityMap){const previous=Number(target.hp),nextHp=Math.max(0,previous-(damageMap.get(id)||0));let nextDeathCount=Number(target.deathCount)||0,nextRespawnAt=null;if(nextHp===0&&previous>0){nextDeathCount++;nextRespawnAt=now+Math.max(5000,Math.min(120000,Number(target.respawnMs)||15000))}const update={id:target.id,zoneId:target.zoneId,monsterId:target.monsterId,name:target.name,x:Number(target.x),y:Number(target.y),hp:nextHp,maxHp:Number(target.maxHp)||Number(target.templateMaxHp)||previous,deathCount:nextDeathCount,respawnAt:nextRespawnAt,paralyzedUntil:target.paralyzedUntil||null,damage:previous-nextHp};targetUpdates.push(update);if(id===String(row.id))entity=update;else extraEntities.push(update)}
-        result={success:true,requestId,targetId:row.id,zoneId:row.zoneId,monsterId:row.monsterId,damage:targetUpdates.find(v=>String(v.id)===String(row.id))?.damage||0,hp:entity?.hp,maxHp:entity?.maxHp,deathCount:entity?.deathCount,respawnAt:entity?.respawnAt,crit:calc.crit,hit:calc.hit,basicHit:calc.hit,basicCrit:calc.crit,basicDamage:baseDamage,procIds,spirit,weaponCharge:chargeResult,weakness:passive?.id==='bow_weakness'?{id:'bow_weakness',eventId:String(c.id)+':'+requestId,zoneId:String(row.zoneId),targetId:String(row.id),target:{x:Number(entity.x),y:Number(entity.y)},deathCount:entity.deathCount,at:now,multiplier:passive.multiplier,cooldownMs:passive.cooldownMs}:null,targetUpdates};
+        let combo=null;if(chargeResult?.activation?.id==='blade_combo'&&entity?.hp>0){const a=chargeResult.activation,issued=Date.now();combo={id:requestId,count:a.count,intervalMs:a.intervalMs,targetId:String(row.id),zoneId:String(row.zoneId),deathCount:entity.deathCount,expiresAt:issued+8000};await tx.query(`INSERT INTO smd_character_blade_combo(character_id,combo_id,zone_id,target_id,death_count,weapon_id,damage,remaining,step,next_at_ms,expires_at_ms,last_result) VALUES($1,$2,$3,$4,$5,$6,$7,$8,1,$9,$10,NULL) ON CONFLICT(character_id) DO UPDATE SET combo_id=EXCLUDED.combo_id,zone_id=EXCLUDED.zone_id,target_id=EXCLUDED.target_id,death_count=EXCLUDED.death_count,weapon_id=EXCLUDED.weapon_id,damage=EXCLUDED.damage,remaining=EXCLUDED.remaining,step=1,next_at_ms=EXCLUDED.next_at_ms,expires_at_ms=EXCLUDED.expires_at_ms,last_result=NULL`,[c.id,requestId,row.zoneId,row.id,entity.deathCount,saved.save_data.s.weapon,a.damagePerHit,a.count-1,issued+240,combo.expiresAt]);}
+        result={success:true,combo,requestId,targetId:row.id,zoneId:row.zoneId,monsterId:row.monsterId,damage:targetUpdates.find(v=>String(v.id)===String(row.id))?.damage||0,hp:entity?.hp,maxHp:entity?.maxHp,deathCount:entity?.deathCount,respawnAt:entity?.respawnAt,crit:calc.crit,hit:calc.hit,basicHit:calc.hit,basicCrit:calc.crit,basicDamage:baseDamage,procIds,spirit,weaponCharge:chargeResult,weakness:passive?.id==='bow_weakness'?{id:'bow_weakness',eventId:String(c.id)+':'+requestId,zoneId:String(row.zoneId),targetId:String(row.id),target:{x:Number(entity.x),y:Number(entity.y)},deathCount:entity.deathCount,at:now,multiplier:passive.multiplier,cooldownMs:passive.cooldownMs}:null,targetUpdates};
         await tx.query(`WITH changed AS (UPDATE smd_world_entities e SET hp=v.hp,max_hp=v."maxHp",death_count=v."deathCount",respawn_at=to_timestamp(v."respawnAt"/1000.0),paralyzed_until=to_timestamp(v."paralyzedUntil"/1000.0),updated_at=now() FROM jsonb_to_recordset($4::jsonb) AS v(id text,"zoneId" text,hp double precision,"maxHp" double precision,"deathCount" integer,"respawnAt" double precision,"paralyzedUntil" double precision) WHERE e.zone_id=v."zoneId" AND e.entity_id=v.id RETURNING e.entity_id) INSERT INTO smd_world_combat_requests(character_id,request_id,result) VALUES($1,$2,$3::jsonb)`,[c.id,requestId,JSON.stringify(result),JSON.stringify(targetUpdates)]);
         await tx.query('COMMIT');
       }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
       try{if(entity)worldServer.publishEntity(entity);for(const e of extraEntities)worldServer.publishEntity(e);if(result.weakness)worldServer.publishCombatEvent?.(result.zoneId,{...result.weakness,phase:'impact'});if(result.spirit&&entity)worldServer.publishCombatEvent?.(result.zoneId,{id:'fan_spirit',phase:'impact',at:Date.now(),target:{x:entity.x,y:entity.y},count:result.spirit.count,perSpiritDamage:result.spirit.perSpiritDamage})}catch(e){console.error('Committed combat broadcast failed',e)}const elapsed=Date.now()-requestStarted;if(elapsed>=150)console.info('combat latency',JSON.stringify({totalMs:elapsed,authAndBodyMs:bodyReadAt-requestStarted,poolWaitMs:poolAt-bodyReadAt,transactionAndBroadcastMs:Date.now()-poolAt}));return json(res,200,result);
+    }
+    if(req.method==='POST'&&u.pathname==='/api/world/combat/blade-combo'){
+      const x=await readJson(req);const outcome=await applyBladeComboHit(db,worldServer,defs,c.id,x);return json(res,outcome.status,outcome.body);
     }
     if(req.method==='GET'&&u.pathname==='/api/world/combat/weapon-charge'){
       const rows=(await db.query(`SELECT weapon_group AS "group",charge,0::bigint AS "activeUntil",0::bigint AS "cooldownUntil" FROM smd_character_weapon_charge WHERE character_id=$1 UNION ALL SELECT 'bell',charge,active_until_ms,cooldown_until_ms FROM smd_character_bell_charge WHERE character_id=$1`,[c.id])).rows;
