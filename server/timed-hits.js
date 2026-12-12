@@ -30,15 +30,15 @@ export async function applyNextTimedHit(db,world,now=Date.now()){
  const tx=await db.connect();let result=null,job=null;
  try{
   await tx.query('BEGIN');
-  job=(await tx.query(`SELECT character_id AS "characterId",request_id AS "requestId",hit_index AS "hitIndex",zone_id AS "zoneId",entity_id AS "entityId",death_count AS "deathCount",skill_id AS "skillId",damage,critical,paralysis_ms AS "paralysisMs",is_dot AS "isDot",EXTRACT(EPOCH FROM due_at)*1000 AS "dueAt"
+  job=(await tx.query(`SELECT character_id AS "characterId",request_id AS "requestId",hit_index AS "hitIndex",zone_id AS "zoneId",entity_id AS "entityId",death_count AS "deathCount",skill_id AS "skillId",damage,critical,paralysis_ms AS "paralysisMs",is_dot AS "isDot",companion_meta AS "companionMeta",EXTRACT(EPOCH FROM due_at)*1000 AS "dueAt"
  FROM smd_world_timed_hits WHERE due_at<=to_timestamp($1/1000.0) ORDER BY due_at,hit_index LIMIT 1 FOR UPDATE SKIP LOCKED`,[now])).rows[0];
   if(!job){await tx.query('COMMIT');return false}
   const actor=world.combatActor?.(job.characterId);
   // Do not replay stale combo animations after an interruption or across zones.
-  if(now-Number(job.dueAt)<=5000&&actor&&actor.zoneId===job.zoneId&&Number(actor.hp)>0){
+  if(now-Number(job.dueAt)<=5000&&actor&&actor.zoneId===job.zoneId&&Number(actor.hp)>0&&(!job.companionMeta||world.companionActive?.(job.characterId,job.companionMeta.id))){
    const target=(await tx.query(`SELECT e.zone_id AS "zoneId",e.entity_id AS id,e.monster_id AS "monsterId",e.name,e.x,e.y,e.hp,e.max_hp AS "maxHp",e.death_count AS "deathCount",EXTRACT(EPOCH FROM e.paralyzed_until)*1000 AS "paralyzedUntil",s.respawn_ms AS "respawnMs"
  FROM smd_world_entities e JOIN smd_world_monster_spawns s ON s.zone_id=e.zone_id AND s.entity_id=e.entity_id WHERE e.zone_id=$1 AND e.entity_id=$2 FOR UPDATE OF e`,[job.zoneId,job.entityId])).rows[0];
-   result=timedHitResult(job,target,now);if(result&&Number(job.paralysisMs)>0&&result.hp>0)result.paralyzedUntil=Math.max(Number(result.paralyzedUntil)||0,now+Number(job.paralysisMs));
+   result=timedHitResult(job,target,now);if(result&&job.companionMeta)result.companionId=job.companionMeta.id;if(result&&Number(job.paralysisMs)>0&&result.hp>0)result.paralyzedUntil=Math.max(Number(result.paralyzedUntil)||0,now+Number(job.paralysisMs));
    if(result){await tx.query(`UPDATE smd_world_entities SET hp=$3,death_count=$4,respawn_at=to_timestamp($5/1000.0),paralyzed_until=to_timestamp($6/1000.0),updated_at=now() WHERE zone_id=$1 AND entity_id=$2`,[job.zoneId,job.entityId,result.hp,result.deathCount,result.respawnAt,result.paralyzedUntil||null]);}
   }
   await tx.query('DELETE FROM smd_world_timed_hits WHERE character_id=$1 AND request_id=$2 AND hit_index=$3',[job.characterId,job.requestId,job.hitIndex]);
@@ -46,7 +46,7 @@ export async function applyNextTimedHit(db,world,now=Date.now()){
  }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
  if(result){
   const live=world.combatPosition?.(result.zoneId,result.id);if(live&&Number.isFinite(live.x)&&Number.isFinite(live.y)){result.x=live.x;result.y=live.y}
-  try{world.publishEntity(result);world.publishCombatEvent(result.zoneId,{id:job.skillId,phase:'impact',sourceCharacterId:String(job.characterId),requestId:job.requestId,eventId:job.requestId+':'+job.hitIndex,hit:job.hitIndex,at:now,target:{x:Number(result.x),y:Number(result.y)},targetId:String(result.id),damage:result.damage,plannedDamage:Number(job.damage),critical:!!job.critical,dot:!!job.isDot})}catch(e){console.warn('Timed hit broadcast failed',e.code||e.name)}
+  try{world.publishEntity(result);world.publishCombatEvent(result.zoneId,{id:job.skillId,phase:'impact',sourceCharacterId:String(job.characterId),requestId:job.requestId,eventId:String(job.characterId)+':'+job.requestId+':'+job.hitIndex,hit:job.hitIndex,at:now,target:{x:Number(result.x),y:Number(result.y)},targetId:String(result.id),damage:result.damage,plannedDamage:Number(job.damage),critical:!!job.critical,dot:!!job.isDot,companion:job.companionMeta||undefined})}catch(e){console.warn('Timed hit broadcast failed',e.code||e.name)}
  }
  return true;
 }

@@ -5,9 +5,12 @@ import {eligibleHealTarget,chooseHealTarget,healAmount} from './party-heal.js';
 import {deriveCombatStats} from './combat-stats.js';
 import {calculateHealSkill} from './combat-skills.js';
 import {skillWeaponFit} from './combat-basic.js';
+import {createCompanionAggro} from './companion-combat.js';
+import {queueCompanionStrike} from './companion-strike-service.js';
+import {companionRoster} from './companion-runtime.js';
 
 export function attachWorld(server,db,getDefinitions=()=>null){
-  const wss=new WebSocketServer({noServer:true}),peers=new Map(),entities=new Map();
+  const wss=new WebSocketServer({noServer:true}),peers=new Map(),entities=new Map(),companionAggro=createCompanionAggro();
   const send=(p,m)=>{if(p?.ws.readyState===1)p.ws.send(JSON.stringify(m))};
   const zonePeers=(zone,fn,except)=>{for(const p of peers.values())if(p.authenticated&&p.zoneId===zone&&p.id!==except)fn(p)};
   const sameParty=async(a,b)=>{const r=await db.query('SELECT 1 FROM smd_world_party_members a JOIN smd_world_party_members b ON b.party_id=a.party_id WHERE a.character_id=$1 AND b.character_id=$2',[a,b]);return r.rowCount>0};
@@ -103,6 +106,13 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         if(!peer.worldSnapshotSent){send(peer,{type:'worldSnapshot',zoneId:peer.zoneId,entities:[...room.values()]});peer.worldSnapshotSent=true}
         })();peer.stateTask=task;try{await task}finally{if(peer.stateTask===task)peer.stateTask=null}return;
       }
+      if(m.type==='companionStrike'){
+        // Never accept the experimental combat path on the production client before the full authority cutover.
+        if(process.env.SMD_COMPANION_COMBAT!=='1'||peer.companionStrikeBusy||!peer.state||peer.state.hp<=0)return;
+        peer.companionStrikeBusy=true;
+        try{const result=await queueCompanionStrike(db,worldApiBridge,getDefinitions(),id,m);send(peer,{type:'companionStrikeResult',...result})}finally{peer.companionStrikeBusy=false}
+        return;
+      }
       if(m.type==='combatEvent'&&m.event&&typeof m.event.id==='string'){
         const now=Date.now();if(now-peer.combatWindow>1000){peer.combatWindow=now;peer.combatCount=0}if(peer.combatCount++>18)return;
         const e=m.event;if(!['start','impact'].includes(e.phase)||e.id.length>80||['bow_weakness','blade_combo','fan_spirit','pacheon_ilseomchang'].includes(e.id))return;
@@ -154,8 +164,10 @@ export function attachWorld(server,db,getDefinitions=()=>null){
     }catch(e){console.error('world ws message error',e)}});
     ws.on('close',async()=>{if(peers.get(id)!==peer)return;try{await peer.stateTask;await peer.reviveTask;await peer.runtimeWrite;await peer.moveWrite}catch{}if(peers.get(id)!==peer)return;partyPresence(peer,false,true);peers.delete(id);try{await db.query('UPDATE smd_character_presence SET online=false,updated_at=now() WHERE character_id=$1',[id]);if(peer.state)await db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,peer.state.hp,peer.state.maxHp,peer.state.mp,peer.state.maxMp,peer.state.combatState,peer.state.targetId,peer.x,peer.y,peer.direction])}catch{}if(peer.authenticated)zonePeers(peer.zoneId,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId}),peer.id)});
   });
-  return {
-    combatActor:characterId=>{const p=peers.get(String(characterId));return p?.authenticated&&!p.reviving&&p.state?{zoneId:p.zoneId,hp:p.state.hp}:null},
+  const worldApiBridge={
+    combatActor:characterId=>{const p=peers.get(String(characterId));return p?.authenticated&&!p.reviving&&p.state?{zoneId:p.zoneId,hp:p.state.hp,x:Number(p.x),y:Number(p.y),weapon:p.weapon||p.saveData?.s?.weapon}:null},
+    companionActive:(characterId,companionId)=>{const p=peers.get(String(characterId));return !!(p?.authenticated&&p.state?.hp>0&&(p.weapon||p.saveData?.s?.weapon)==='test_gourd'&&companionRoster(p.saveData,getDefinitions()).companions.some(v=>v.id===companionId&&v.active))},
+    companionAggroTarget:(zone,target,death,owner,candidates,now=Date.now())=>companionAggro.choose(zone,target,death,owner,candidates,now),
     combatPosition:(zoneId,targetId)=>{const e=entityMap(String(zoneId)).get(String(targetId));if(!e||!Number.isFinite(e.x)||!Number.isFinite(e.y))return null;return {x:e.x,y:e.y,updatedAt:e.updatedAt}},
     snapshot:()=>[...peers.values()].filter(p=>p.authenticated).map(p=>({...snapshot(p),type:'presence'})),
     broadcast:message=>{let count=0;for(const p of peers.values())if(p.authenticated&&p.ws.readyState===1){p.ws.send(JSON.stringify(message));count++}return count},
@@ -164,7 +176,8 @@ export function attachWorld(server,db,getDefinitions=()=>null){
     kick:(characterId,reason)=>{const p=peers.get(String(characterId));if(!p)return false;p.ws.close(4001,String(reason||'관리자 접속 종료').slice(0,100));return true},
     kickAccount:(accountId,reason)=>{let n=0;for(const p of peers.values())if(p.playerId===String(accountId)){p.ws.close(4001,String(reason||'관리자 접속 종료').slice(0,100));n++}return n},
     setChatBan:(accountId,until)=>{for(const p of peers.values())if(p.playerId===String(accountId))p.chatBannedUntil=until||null},
-    publishEntity:e=>{if(!e?.zoneId||!e?.id)return false;const q={...e,id:String(e.id),zoneId:String(e.zoneId)};const room=entityMap(q.zoneId),previous=room.get(q.id);if(previous?.controllerId)q.controllerId=previous.controllerId;room.set(q.id,q);let sent=false;for(const p of peers.values())if(p.authenticated&&p.zoneId===q.zoneId){send(p,{type:'worldEntities',zoneId:q.zoneId,entities:[q]});sent=true}return sent},
+    publishEntity:e=>{if(!e?.zoneId||!e?.id)return false;const q={...e,id:String(e.id),zoneId:String(e.zoneId)};const room=entityMap(q.zoneId),previous=room.get(q.id);if(q.damage>0&&q.sourceCharacterId){companionAggro.add(q.zoneId,q.id,Number(q.deathCount)-(q.hp<=0?1:0),String(q.sourceCharacterId),q.companionId||'player',q.damage,Date.now())}if(q.hp<=0&&Number.isFinite(Number(q.deathCount)))companionAggro.clear(q.zoneId,q.id,Number(q.deathCount)-1);if(previous?.controllerId)q.controllerId=previous.controllerId;room.set(q.id,q);let sent=false;for(const p of peers.values())if(p.authenticated&&p.zoneId===q.zoneId){send(p,{type:'worldEntities',zoneId:q.zoneId,entities:[q]});sent=true}return sent},
     publishCombatEvent:(zoneId,event)=>{if(!zoneId||!event)return 0;let n=0;for(const p of peers.values())if(p.authenticated&&p.zoneId===String(zoneId)){send(p,{type:'combatEvent',characterId:null,event});n++}return n}
   };
+  return worldApiBridge;
 }

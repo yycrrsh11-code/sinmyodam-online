@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {companionCatalog} from './companion-runtime.js';
+import {companionCatalog,COMPANION_SUPPORT} from './companion-runtime.js';
 
 function readJsonAfter(source,marker){
   const markerAt=source.indexOf(marker);if(markerAt<0)throw Error(`게임 정의를 찾을 수 없습니다: ${marker}`);
@@ -47,6 +47,8 @@ export function parseGameDefinitions(source){
   editRule('barrier',{trigger:'basicHit',group:'attack',cooldownMs:30000});
   editSkill('divine_ring',{name:'백살제해경',coefficient:.8,perHitCoefficient:.8,effect:'heal',target:'circleSelf',radius:2.5,maxTargets:6,materials:{}});
   editRule('divine_ring',{cooldownMs:50000});
+  if(catalog.weapons?.test_gourd)Object.assign(catalog.weapons.test_gourd,{basicName:'영력탄',coefficient:.65});
+  for(const [id,cfg] of Object.entries(COMPANION_SUPPORT))editSkill(id,{name:cfg.name,scope:'exclusive',linkedWeapon:'test_gourd',training:'요괴술',requiredTraining:{'요괴술':cfg.req},weapons:['gourd'],requiresSummon:false,effect:'animalSupportV32',target:'self',range:10,coefficient:0,hits:1,mp:cfg.mp,cooldownMs:cfg.cd,castMs:0,durationMs:cfg.duration||0,materials:{},animalSupportV32:true,prerequisites:[],requiredStats:{}});
   const spawns=(meta.spawns||[]).flatMap(s=>{
     const p=content.profiles?.[s.monsterId];if(!p||typeof s.id!=='string')return[];
     return [{id:s.id,zoneId:String(s.region||'field'),monsterId:s.monsterId,name:String(meta.assets?.[s.monsterId]?.name||s.monsterId),x:Number(s.x),y:Number(s.y),respawnMs:Math.max(5000,Math.min(120000,Number(s.respawnMs)||15000))}];
