@@ -1,4 +1,5 @@
 import {recordCompanionKill} from './companion-rewards.js';
+import {materializeCompanionRewards} from './companion-drop-delivery.js';
 // Durable, once-only server hit queue. Damage and removal commit together.
 export function bladeComboHits(activation,now){
  if(activation?.id!=='blade_combo'||![4,5].includes(activation.count)||activation.intervalMs!==240||!Number.isFinite(activation.damagePerHit)||activation.damagePerHit<=0)return [];
@@ -42,7 +43,7 @@ export async function applyNextTimedHit(db,world,now=Date.now()){
    result=timedHitResult(job,target,now);if(result&&job.companionMeta)result.companionId=job.companionMeta.id;if(result)result.lifeStealEligible=!job.companionMeta&&!job.isDot&&job.skillId!=='fan_spirit';if(result&&Number(job.paralysisMs)>0&&result.hp>0)result.paralyzedUntil=Math.max(Number(result.paralyzedUntil)||0,now+Number(job.paralysisMs));
    if(result){await tx.query(`UPDATE smd_world_entities SET hp=$3,death_count=$4,respawn_at=to_timestamp($5/1000.0),paralyzed_until=to_timestamp($6/1000.0),updated_at=now() WHERE zone_id=$1 AND entity_id=$2`,[job.zoneId,job.entityId,result.hp,result.deathCount,result.respawnAt,result.paralyzedUntil||null]);}
   }
-  if(result?.hp===0&&job.companionMeta)await recordCompanionKill(tx,job,result,world.rewardProfiles?.());
+  if(result?.hp===0&&job.companionMeta){const receipt=await recordCompanionKill(tx,job,result,world.rewardProfiles?.());if(receipt?.created&&process.env.SMD_COMPANION_REWARD_DROPS==='1')await materializeCompanionRewards(tx,{zoneId:result.zoneId,entityId:result.id,deathCount:result.deathCount},world.rewardEquipment?.(),now);}
   await tx.query('DELETE FROM smd_world_timed_hits WHERE character_id=$1 AND request_id=$2 AND hit_index=$3',[job.characterId,job.requestId,job.hitIndex]);
   await tx.query('COMMIT');
  }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}

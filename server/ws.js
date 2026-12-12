@@ -169,6 +169,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
   });
   const worldApiBridge={
     rewardProfiles:()=>getDefinitions()?.rewardProfiles,
+    rewardEquipment:()=>getDefinitions()?.equipment,
     combatActor:characterId=>{const p=peers.get(String(characterId));return p?.authenticated&&!p.reviving&&p.state?{zoneId:p.zoneId,hp:p.state.hp,mp:p.state.mp,x:Number(p.x),y:Number(p.y),weapon:p.weapon||p.saveData?.s?.weapon}:null},
     companionActive:(characterId,companionId)=>{const p=peers.get(String(characterId));return !!(p?.authenticated&&p.state?.hp>0&&(p.weapon||p.saveData?.s?.weapon)==='test_gourd'&&companionRoster(p.saveData,getDefinitions()).companions.some(v=>v.id===companionId&&v.active))},
     companionAggroTarget:(zone,target,death,owner,candidates,now=Date.now())=>companionAggro.choose(zone,target,death,owner,candidates,now),

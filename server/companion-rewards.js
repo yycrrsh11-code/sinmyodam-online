@@ -22,6 +22,6 @@ export async function recordCompanionKill(tx,job,entity,profiles,rng=Math.random
  if(existing)return {created:false};
  const profile=profiles?.[entity.monsterId];if(!profile)throw Error('missing companion kill reward definition');
  const rewards=planMonsterKillRewards(profile,rng);
- const r=await tx.query('INSERT INTO smd_companion_kill_rewards(zone_id,entity_id,death_count,character_id,companion_id,monster_id,rewards) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT DO NOTHING RETURNING death_count',[entity.zoneId,entity.id,entity.deathCount,job.characterId,job.companionMeta.id,entity.monsterId,JSON.stringify(rewards)]);
+ const r=await tx.query('INSERT INTO smd_companion_kill_rewards(zone_id,entity_id,death_count,character_id,companion_id,monster_id,rewards,drop_x,drop_y) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) ON CONFLICT DO NOTHING RETURNING death_count',[entity.zoneId,entity.id,entity.deathCount,job.characterId,job.companionMeta.id,entity.monsterId,JSON.stringify(rewards),Number(entity.x),Number(entity.y)]);
  return {created:r.rows.length===1};
 }
