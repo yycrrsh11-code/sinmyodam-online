@@ -105,7 +105,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
       }
       if(m.type==='combatEvent'&&m.event&&typeof m.event.id==='string'){
         const now=Date.now();if(now-peer.combatWindow>1000){peer.combatWindow=now;peer.combatCount=0}if(peer.combatCount++>18)return;
-        const e=m.event;if(!['start','impact'].includes(e.phase)||e.id.length>80||e.id==='bow_weakness')return;
+        const e=m.event;if(!['start','impact'].includes(e.phase)||e.id.length>80||['bow_weakness','blade_combo','fan_spirit','pacheon_ilseomchang'].includes(e.id))return;
         broadcast({type:'combatEvent',characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,event:{...e,sourceCharacterId:peer.characterId,sourceName:peer.name}});return;
       }
       if(m.type==='partyHeal'&&Number.isFinite(Number(m.amount))){
@@ -155,6 +155,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
     ws.on('close',async()=>{if(peers.get(id)!==peer)return;try{await peer.stateTask;await peer.reviveTask;await peer.runtimeWrite;await peer.moveWrite}catch{}if(peers.get(id)!==peer)return;partyPresence(peer,false,true);peers.delete(id);try{await db.query('UPDATE smd_character_presence SET online=false,updated_at=now() WHERE character_id=$1',[id]);if(peer.state)await db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,peer.state.hp,peer.state.maxHp,peer.state.mp,peer.state.maxMp,peer.state.combatState,peer.state.targetId,peer.x,peer.y,peer.direction])}catch{}if(peer.authenticated)zonePeers(peer.zoneId,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId}),peer.id)});
   });
   return {
+    combatActor:characterId=>{const p=peers.get(String(characterId));return p?.authenticated&&!p.reviving&&p.state?{zoneId:p.zoneId,hp:p.state.hp}:null},
     combatPosition:(zoneId,targetId)=>{const e=entityMap(String(zoneId)).get(String(targetId));if(!e||!Number.isFinite(e.x)||!Number.isFinite(e.y))return null;return {x:e.x,y:e.y,updatedAt:e.updatedAt}},
     snapshot:()=>[...peers.values()].filter(p=>p.authenticated).map(p=>({...snapshot(p),type:'presence'})),
     broadcast:message=>{let count=0;for(const p of peers.values())if(p.authenticated&&p.ws.readyState===1){p.ws.send(JSON.stringify(message));count++}return count},
