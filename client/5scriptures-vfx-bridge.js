@@ -37,13 +37,7 @@
   Object.defineProperty(window,'sinmyodamSpellVfxCast',{configurable:true,get(){return function(e,j,c){if(M[e?.id])cast(e,c?.origin,c?.target,false);else return orig?.(e,j,c)}},set(f){orig=typeof f==='function'?f:null}});
   addEventListener('smd-world-message',e=>{
     const m=e.detail;if(m?.type!=='combatEvent')return;
-    if(m.event?.id==='fan_spirit'){
-      // This is the older fallback. When the approved spirit bridge is installed,
-      // it owns the effect and this fallback must not draw a duplicate.
-      if(m.event.eventId||m.event.origin)return;
-      const q=project(m.event.target);if(!q)return;const count=Math.max(1,Math.min(5,Number(m.event.count)||1));
-      for(let i=0;i<count;i++)play('palmun',{x:q.x+(i-(count-1)/2)*22,y:q.y-Math.abs(i-(count-1)/2)*9});return;
-    }
+    if(m.event?.id==='fan_spirit')return;
     if(String(m.characterId)!==String(window.__smdWorldSocket?.identity?.characterId))cast(m.event,null,null,true,m.characterId);
   });
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;last=0;fx.clear();if(cv)cv.hidden=true}});
