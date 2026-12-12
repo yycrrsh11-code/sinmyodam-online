@@ -186,10 +186,53 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
       const id=pickup[1],px=await db.connect();try{await px.query('BEGIN');const d=(await px.query('SELECT * FROM smd_world_drops WHERE id=$1 FOR UPDATE',[id])).rows[0];if(!d)throw err('아이템이 없습니다.',404);if(d.picked_at)throw err('이미 다른 이용자가 습득했습니다.',409);const pres=(await px.query('SELECT zone_id,x,y FROM smd_character_presence WHERE character_id=$1',[c.id])).rows[0];if(!pres||pres.zone_id!==d.zone_id||Math.hypot(pres.x-d.x,pres.y-d.y)>1.5)throw err('아이템에 더 가까이 이동하세요.',409);if(d.priority_until&&new Date(d.priority_until)>new Date()&&d.owner_character_id!==c.id){const same=await px.query('SELECT 1 FROM smd_world_party_members a JOIN smd_world_party_members b ON b.party_id=a.party_id WHERE a.character_id=$1 AND b.character_id=$2',[c.id,d.owner_character_id]);if(!same.rowCount)throw err('아직 다른 이용자의 드롭 우선권입니다.',409)}const inv=(await px.query('SELECT COALESCE(sum(quantity),0)::int AS total,count(*)::int AS kinds FROM smd_character_inventory WHERE character_id=$1',[c.id])).rows[0];if(inv.kinds>=100||inv.total>=9999)throw err('인벤토리가 가득 찼습니다.',409);const party=d.owner_party_id?(await px.query('SELECT m.character_id FROM smd_world_party_members m JOIN smd_character_presence p ON p.character_id=m.character_id WHERE m.party_id=$1 AND p.online=true AND p.zone_id=$2 AND hypot(p.x-$3,p.y-$4)<=12 ORDER BY m.joined_at',[d.owner_party_id,d.zone_id,d.x,d.y])).rows:[];const receivers=party.length?party:[{character_id:c.id}];const counts=new Map(receivers.map(x=>[x.character_id,0]));for(let i=0;i<d.quantity;i++){const receiver=receivers[i%receivers.length].character_id;counts.set(receiver,(counts.get(receiver)||0)+1)}for(const [receiver,n] of counts){if(n>0)await px.query('INSERT INTO smd_character_inventory(character_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(character_id,item_key) DO UPDATE SET quantity=smd_character_inventory.quantity+EXCLUDED.quantity,updated_at=now()',[receiver,d.item_key,n])}await px.query('UPDATE smd_world_drops SET picked_by=$1,picked_at=now() WHERE id=$2',[c.id,id]);await px.query('COMMIT');return json(res,200,{success:true,itemKey:d.item_key,quantity:d.quantity,receivers:[...counts.entries()].filter(([,n])=>n>0).map(([characterId,n])=>({characterId,quantity:n}))})}catch(e){await px.query('ROLLBACK');throw e}finally{px.release()}
     }
     if(req.method==='GET'&&u.pathname==='/api/party')return json(res,200,await partyState(db,c));
-    if(req.method==='POST'&&u.pathname==='/api/party/invite'){const x=await readJson(req);if(!x.name)throw err('캐릭터 이름을 입력하세요.');const target=(await db.query('SELECT id FROM smd_characters WHERE lower(name)=lower($1)',[x.name])).rows[0];if(!target||target.id===c.id)throw err('초대할 캐릭터를 찾을 수 없습니다.',404);let p=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[c.id])).rows[0];if(!p){p=(await db.query('INSERT INTO smd_world_parties(leader_character_id) VALUES($1) RETURNING id',[c.id])).rows[0];await db.query('INSERT INTO smd_world_party_members(party_id,character_id) VALUES($1,$2)',[p.id,c.id])}const n=(await db.query('SELECT count(*)::int AS n FROM smd_world_party_members WHERE party_id=$1',[p.party_id||p.id])).rows[0].n;if(n>=2)throw err('파티 정원이 찼습니다.',409);await db.query('INSERT INTO smd_world_party_invites(party_id,from_character_id,to_character_id) VALUES($1,$2,$3)',[p.party_id||p.id,c.id,target.id]);return json(res,200,await partyState(db,c))}
-    if(req.method==='POST'&&u.pathname==='/api/party/accept'){const x=await readJson(req),i=(await db.query('SELECT * FROM smd_world_party_invites WHERE id=$1 AND to_character_id=$2 AND accepted_at IS NULL AND expires_at>now()',[x.id,c.id])).rows[0];if(!i)throw err('유효한 초대가 없습니다.',404);const n=(await db.query('SELECT count(*)::int AS n FROM smd_world_party_members WHERE party_id=$1',[i.party_id])).rows[0].n;if(n>=2)throw err('파티 정원이 찼습니다.',409);await db.query('INSERT INTO smd_world_party_members(party_id,character_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[i.party_id,c.id]);await db.query('UPDATE smd_world_party_invites SET accepted_at=now() WHERE id=$1',[i.id]);return json(res,200,await partyState(db,c))}
-    if(req.method==='POST'&&u.pathname==='/api/party/decline'){const x=await readJson(req);await db.query('UPDATE smd_world_party_invites SET accepted_at=now() WHERE id=$1 AND to_character_id=$2',[x.id,c.id]);return json(res,200,await partyState(db,c))}
-    if(req.method==='POST'&&u.pathname==='/api/party/leave'){const p=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[c.id])).rows[0];if(p){await db.query('DELETE FROM smd_world_party_members WHERE character_id=$1',[c.id]);if((await db.query('SELECT count(*)::int AS n FROM smd_world_party_members WHERE party_id=$1',[p.party_id])).rows[0].n===0)await db.query('DELETE FROM smd_world_parties WHERE id=$1',[p.party_id])}return json(res,200,await partyState(db,c))}
+    if(req.method==='POST'&&['/api/party/invite','/api/party/accept','/api/party/decline','/api/party/leave'].includes(u.pathname)){
+      const x=await readJson(req),action=u.pathname.split('/').pop(),tx=await db.connect(),affected=new Set([String(c.id)]);
+      try{
+        await tx.query('BEGIN');
+        // Serialize only membership mutations, not combat or movement queries.
+        await tx.query('SELECT pg_advisory_xact_lock(482091,2)');
+        const membership=async id=>(await tx.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[id])).rows[0]?.party_id;
+        const members=async id=>(await tx.query('SELECT character_id FROM smd_world_party_members WHERE party_id=$1 ORDER BY joined_at,character_id',[id])).rows.map(r=>String(r.character_id));
+        let p=await membership(c.id);
+        if(action==='invite'){
+          const name=typeof x.name==='string'?x.name.trim():'';
+          if(!name||name.length>64)throw err('캐릭터 이름을 입력하세요.');
+          const target=(await tx.query('SELECT id FROM smd_characters WHERE lower(name)=lower($1)',[name])).rows[0];
+          if(!target||String(target.id)===String(c.id))throw err('초대할 캐릭터를 찾을 수 없습니다.',404);
+          if(await membership(target.id))throw err('이미 파티에 가입한 캐릭터입니다.',409);
+          if(!p){p=(await tx.query('INSERT INTO smd_world_parties(leader_character_id) VALUES($1) RETURNING id',[c.id])).rows[0].id;await tx.query('INSERT INTO smd_world_party_members(party_id,character_id) VALUES($1,$2)',[p,c.id])}
+          if((await members(p)).length>=2)throw err('파티 정원이 찼습니다.',409);
+          const prior=(await tx.query('SELECT id FROM smd_world_party_invites WHERE party_id=$1 AND to_character_id=$2 AND accepted_at IS NULL AND expires_at>now()',[p,target.id])).rows[0];
+          if(!prior)await tx.query('INSERT INTO smd_world_party_invites(party_id,from_character_id,to_character_id) VALUES($1,$2,$3)',[p,c.id,target.id]);
+          affected.add(String(target.id));
+        }else if(action==='accept'||action==='decline'){
+          if(typeof x.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x.id))throw err('유효한 초대가 없습니다.',404);
+          const i=(await tx.query('SELECT * FROM smd_world_party_invites WHERE id=$1 AND to_character_id=$2 AND accepted_at IS NULL AND expires_at>now() FOR UPDATE',[x.id,c.id])).rows[0];
+          if(!i)throw err('유효한 초대가 없습니다.',404);
+          if(action==='accept'){
+            if(p)throw err('이미 파티에 가입했습니다.',409);
+            const list=await members(i.party_id);
+            if(!list.includes(String(i.from_character_id)))throw err('초대한 캐릭터가 파티를 떠났습니다.',409);
+            if(list.length>=2)throw err('파티 정원이 찼습니다.',409);
+            await tx.query('INSERT INTO smd_world_party_members(party_id,character_id) VALUES($1,$2)',[i.party_id,c.id]);
+            await tx.query('UPDATE smd_world_party_invites SET accepted_at=now() WHERE accepted_at IS NULL AND (party_id=$1 OR to_character_id=$2)',[i.party_id,c.id]);
+            list.forEach(id=>affected.add(id));
+          }else await tx.query('UPDATE smd_world_party_invites SET accepted_at=now() WHERE id=$1',[i.id]);
+          affected.add(String(i.from_character_id));
+        }else if(p){
+          const list=await members(p);list.forEach(id=>affected.add(id));
+          await tx.query('UPDATE smd_world_party_invites SET accepted_at=now() WHERE party_id=$1 AND from_character_id=$2 AND accepted_at IS NULL',[p,c.id]);
+          await tx.query('DELETE FROM smd_world_party_members WHERE character_id=$1',[c.id]);
+          const rest=list.filter(id=>id!==String(c.id));
+          if(!rest.length)await tx.query('DELETE FROM smd_world_parties WHERE id=$1',[p]);
+          else await tx.query('UPDATE smd_world_parties SET leader_character_id=$2 WHERE id=$1',[p,rest[0]]);
+        }
+        await tx.query('COMMIT');
+      }catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
+      for(const id of affected)try{worldServer?.message(id,{type:'partyChanged'})}catch{}
+      return json(res,200,await partyState(db,c));
+    }
     console.warn('Unmatched world API',req.method,u.pathname.slice(0,160));json(res,404,{success:false,error:'월드 API를 찾을 수 없습니다.'});return true;
   }catch(e){const code=Number.isInteger(e.code)?e.code:500;if(u.pathname==='/api/world/save'||u.pathname==='/api/world/combat/basic'){if(code!==429)console.warn('World request rejected',req.method,u.pathname,code,code<500?e.message:(e.stack||e.code||e.name))}json(res,code,{success:false,error:code<500?e.message:'월드 API 오류'});return true}
 }
