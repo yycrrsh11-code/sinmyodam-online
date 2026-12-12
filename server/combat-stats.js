@@ -18,6 +18,7 @@ export function deriveCombatBonuses(save,defs,now=Date.now()){
   if((!cleanse&&k.effectKey!==key)||Math.abs(e.amount-expected)>1e-7||e.until>now+num(k.durationMs))continue;
   const amount=expected*fit(group,k.scope==='common'?'common':defs.catalog.weapons?.[k.linkedWeapon]?.group);
   if(key==='reduction')b.reduction=1-(1-(b.reduction||0))*(1-amount);else add(key,amount);
+  if(k.id==='meteor_arrows'&&key==='hit')for(const [bonus,value] of Object.entries(k.buffBonuses||{}))add(bonus,num(value)*fit(group,'common'));
  }return b;
 }
 export function deriveCombatStats(save,defs,now=Date.now()){
@@ -45,6 +46,6 @@ export function damageForHit(save,defs,skill,kind,crit,defense,d,fit=1){
  if(!skill.basic){if(kind==='melee')bonus+=b.meleeSkillDamage||0;if(skill.linkedWeapon==='test_spear'&&skill.scope==='exclusive')bonus+=b.spearSkillDamage||0;if(kind==='ranged')bonus+=b.rangedSkillDamage||0;if(skill.training==='도술')bonus+=b.daoDamage||0;}
  if(kind==='ranged')bonus+=b.rangedDamageV31||0;if(skill.target&&skill.target!=='single')bonus+=b.areaDamageV31||0;
  if(Number.isFinite(s.hp)&&s.hp/d.hp<=.30)bonus*=1+(b.lowHpDamageV32||0);bonus*=1+blessing(save,physical?'무신':'도신');
- const mastery=skill.basic?1:1+num(s.learned?.[skill.id]?.value)*(f.masterySlope??.002),power=Number(skill.coefficient)/Math.max(1,Number(skill.hits)||1),trainingPower=f.skillBase+num(s.skills?.[skill.training])*f.skillSlope,def=Math.max(0,num(defense)*(1-clamp(physical?b.physicalPenV31||0:b.magicPenV31||0,0,1)));
+ const mastery=skill.basic?1:1+num(s.learned?.[skill.id]?.value)*(f.masterySlope??.002),power=Number.isFinite(skill.perHitOverride)?skill.perHitOverride:Number(skill.coefficient)/Math.max(1,Number(skill.hits)||1),trainingPower=f.skillBase+num(s.skills?.[skill.training])*f.skillSlope,def=Math.max(0,num(defense)*(1-clamp(physical?b.physicalPenV31||0:b.magicPenV31||0,0,1)));
  return Math.max(1,Math.round(d[kind]*power*mastery*bonus*fit*trainingPower*crit*(1-clamp(def/(def+f.defConstant),0,c.reduction/100))));
 }
