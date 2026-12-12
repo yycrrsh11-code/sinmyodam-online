@@ -199,8 +199,9 @@
 
   function frame(now) {
     raf = 0;
-    if (document.hidden || !ctx) return;
+    if (document.hidden) return;
     fit();
+    if (!ctx) return;
     const dt = last ? Math.min(50, Math.max(0, now - last)) : 0;
     last = now;
     ctx.clearRect(0, 0, innerWidth, innerHeight);
