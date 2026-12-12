@@ -8,7 +8,7 @@
   const sword = window.ShinmyodamSwordVFX?.create({ soundEnabled: false });
   if (!sword) return;
   let game = null, layer = null, ctx = null;
-  let width=0,height=0,dpr=1,last=performance.now(),started=false;
+  let width=0,height=0,dpr=1,last=0,started=false,raf=0,simElapsed=0;
 
   function startDrawLoop() {
     if (started) return;
@@ -20,8 +20,9 @@
     layer.id = 'sinmyodamSwordVfxLayer';
     Object.assign(layer.style, {position:'fixed',pointerEvents:'none',zIndex:'13',left:'0',top:'0'});
     document.body.append(layer);
-    requestAnimationFrame(draw);
+    layer.hidden=true;
   }
+  function wake(){if(!raf&&ctx&&layer&&!document.hidden){last=0;layer.hidden=false;raf=requestAnimationFrame(draw)}}
   function fit() {
     const r=game.getBoundingClientRect();
     dpr=Math.min(window.devicePixelRatio||1,1.5);
@@ -32,13 +33,16 @@
     if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h;}
   }
   function draw(now) {
+    raf=0;if(document.hidden){layer.hidden=true;last=0;return}
     fit();
-    const dt=Math.max(0,Math.min(50,now-last));last=now;
-    sword.update(dt);
+    const dt=last?Math.max(0,Math.min(50,now-last)):0;last=now;
+    const result=sword.update(dt);simElapsed+=result?.hitHeld?dt*.15:dt;
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
     sword.draw(ctx,{left:-200,right:width+200,top:-200,bottom:height+200});
-    requestAnimationFrame(draw);
+    if(simElapsed<5000||Number(result?.stats?.active)>0)raf=requestAnimationFrame(draw);
+    else {layer.hidden=true;last=0}
   }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;last=0;if(layer)layer.hidden=true}else if(simElapsed<5000||Number(sword.runtime?.stats?.().active)>0){if(simElapsed>0)wake()}});
 
   let current=window.sinmyodamSpellVfxCast||null;
   const wrap=fn=>{
@@ -50,7 +54,7 @@
         if(key&&event.phase==='start'&&points?.origin&&points?.target&&game){
           const r=game.getBoundingClientRect();
           const local=p=>({x:Number(p.x)-r.left,y:Number(p.y)-r.top});
-          try{sword.cast(key,{origin:local(points.origin),target:local(points.target),targetId:event.eventId==null?undefined:String(event.eventId)});}
+          try{sword.cast(key,{origin:local(points.origin),target:local(points.target),targetId:event.eventId==null?undefined:String(event.eventId)});simElapsed=0;wake();}
           catch(err){console.warn('Sword VFX cast skipped',err);}
         }
       }

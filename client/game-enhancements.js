@@ -84,11 +84,27 @@
     if (!data?.characterId || String(data.characterId)===String(identity.characterId)) return;
     let item=remotes.get(String(data.characterId));
     if(!item){ const el=document.createElement('div'); el.className='smd-remote'; el.innerHTML='<span class="smd-remote-name"></span><i class="smd-remote-dot"></i><i class="smd-remote-dir"></i>'; layer.append(el); item={el,x:Number(data.x)||0,y:Number(data.y)||0,targetX:Number(data.x)||0,targetY:Number(data.y)||0,zoneId:data.zoneId}; remotes.set(String(data.characterId),item); }
-    item.targetX=Number(data.x)||0; item.targetY=Number(data.y)||0; item.zoneId=String(data.zoneId||'field');if(data.state)item.state=data.state; item.el.querySelector('.smd-remote-name').textContent=data.name||'접속자'; item.el.querySelector('.smd-remote-dir').style.transform=`rotate(${(Number(data.direction)||0)*45}deg)`; item.el.hidden=item.zoneId!==zone();
+    item.targetX=Number(data.x)||0; item.targetY=Number(data.y)||0; item.zoneId=String(data.zoneId||'field');if(data.state)item.state=data.state; item.el.querySelector('.smd-remote-name').textContent=data.name||'접속자'; item.el.querySelector('.smd-remote-dir').style.transform=`rotate(${(Number(data.direction)||0)*45}deg)`; item.el.hidden=item.zoneId!==zone();wakeRemotes();
   }
   function removeRemote(id){ const item=remotes.get(String(id)); if(item){item.el.remove();remotes.delete(String(id));} }
-  function paintRemotes(){ const s=currentState(); const p=position(); const canvas=document.getElementById('game'); const scale=canvas&&canvas.width?Math.max(1,Math.min(2.2,canvas.clientWidth/canvas.width)):1; const cx=canvas?.clientWidth?canvas.clientWidth/2:innerWidth/2, cy=canvas?.clientHeight?canvas.clientHeight/2:innerHeight/2; for(const item of remotes.values()){item.x+=(item.targetX-item.x)*.32;item.y+=(item.targetY-item.y)*.32;item.el.hidden=item.zoneId!==zone(); if(item.el.hidden)continue; const dx=(item.x-p.x)*32*scale,dy=(item.y-p.y)*32*scale; item.el.style.left=`${cx+dx}px`;item.el.style.top=`${cy+dy}px`; } requestAnimationFrame(paintRemotes); }
-  requestAnimationFrame(paintRemotes);
+  let remoteFrame=0,lastRemotePaint=0;
+  function wakeRemotes(){if(!remoteFrame&&remotes.size&&!document.hidden)remoteFrame=requestAnimationFrame(paintRemotes)}
+  function paintRemotes(t){
+    remoteFrame=0;if(!remotes.size||document.hidden)return;wakeRemotes();
+    if(t-lastRemotePaint<30)return;lastRemotePaint=t;
+    const z=zone(),p=position(),canvas=document.getElementById('game'),r=canvas?.getBoundingClientRect(),scale=canvas&&canvas.width?Math.max(1,Math.min(2.2,canvas.clientWidth/canvas.width)):1;
+    const cx=r?r.left+r.width/2:innerWidth/2,cy=r?r.top+r.height/2:innerHeight/2;
+    for(const item of remotes.values()){
+      item.x+=(item.targetX-item.x)*.32;item.y+=(item.targetY-item.y)*.32;
+      let q;try{q=window.__smdBellProjectWorld?.(item.x,item.y)}catch{}
+      const x=Number.isFinite(q?.x)?q.x:cx+(item.x-p.x)*32*scale,y=Number.isFinite(q?.y)?q.y:cy+(item.y-p.y)*32*scale;
+      const hidden=item.zoneId!==z||x<-100||x>innerWidth+100||y<-100||y>innerHeight+100;
+      if(item.el.hidden!==hidden)item.el.hidden=hidden;if(hidden)continue;
+      const left=Math.round(x)+'px',top=Math.round(y)+'px';
+      if(item.el.style.left!==left)item.el.style.left=left;if(item.el.style.top!==top)item.el.style.top=top;
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(remoteFrame)cancelAnimationFrame(remoteFrame);remoteFrame=0}else wakeRemotes()});
 
   // Confirmed impact indicator: not a targeting control and not an HP bar.
   function installWeaknessMarker(){
@@ -188,10 +204,11 @@
   setInterval(sendMove,120);
   // Reconnect only after initial entry; never let a background retry hold the loader.
 
+  let pickupBusy=false;
   async function pickupNearby(){
-    if(!identity.characterId)return;
+    if(!identity.characterId||!wsReady||pickupBusy||document.hidden||!(Number(window.localTest?.state?.hp)>0))return;pickupBusy=true;
     const p=position(); const z=zone();
-    try{ const r=await fetch(`/api/world/drops?zoneId=${encodeURIComponent(z)}`,{credentials:'same-origin'}); if(!r.ok)return; const data=await r.json(); for(const d of data.items||[]){const id=String(d.id);if(pendingPickups.has(id))continue;if(Math.hypot(Number(d.x)-p.x,Number(d.y)-p.y)>1.5)continue;pendingPickups.add(id);fetch(`/api/world/drops/${id}/pickup`,{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin'}).then(async x=>{if(x.ok){const j=await x.json();const own=(j.receivers||[]).find(v=>String(v.characterId)===String(identity.characterId)),quantity=Number(own?.quantity)||0;if(!quantity)return;const t=document.createElement('div');t.textContent=`${j.itemKey||'아이템'} ${quantity}개를 분배받았습니다`;t.style.cssText='position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:40;background:#f0e2c5;color:#4b3b27;border:1px solid #9a7b47;border-radius:7px;padding:7px 12px;pointer-events:none';document.body.append(t);setTimeout(()=>t.remove(),2200);} }).finally(()=>pendingPickups.delete(id));} }catch{};
+    try{ const r=await nativeFetch(`/api/world/drops?zoneId=${encodeURIComponent(z)}`,{credentials:'same-origin',signal:AbortSignal.timeout(5000)}); if(!r.ok)return; const data=await r.json(); if(zone()!==z||document.hidden)return;for(const d of data.items||[]){const id=String(d.id);if(pendingPickups.has(id))continue;if(Math.hypot(Number(d.x)-p.x,Number(d.y)-p.y)>1.5)continue;if(pendingPickups.size>=4)break;pendingPickups.add(id);nativeFetch(`/api/world/drops/${id}/pickup`,{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',signal:AbortSignal.timeout(5000)}).then(async x=>{if(x.ok){const j=await x.json();const own=(j.receivers||[]).find(v=>String(v.characterId)===String(identity.characterId)),quantity=Number(own?.quantity)||0;if(!quantity)return;const t=document.createElement('div');t.textContent=`${j.itemKey||'아이템'} ${quantity}개를 분배받았습니다`;t.style.cssText='position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:40;background:#f0e2c5;color:#4b3b27;border:1px solid #9a7b47;border-radius:7px;padding:7px 12px;pointer-events:none';document.body.append(t);setTimeout(()=>t.remove(),2200);} }).catch(()=>{}).finally(()=>pendingPickups.delete(id));} }catch{}finally{pickupBusy=false}
   }
   window.addEventListener('smd-world-message',e=>{const m=e.detail;if(m?.type==='partyLootReceived'&&Number(m.quantity)>0)window.uxNotice3?.(String(m.itemKey)+' '+Number(m.quantity)+'개 파티 분배')});
   pickupTimer=setInterval(pickupNearby,700);
@@ -266,9 +283,9 @@
     }));
     tameSlots.setAttribute('role','img');tameSlots.setAttribute('aria-label','동행 슬롯 '+q.used+'칸 사용, 최대 '+q.capacity+'칸');
   }
-  let chargeLoaded=false,chargeLoading=false,serverClockOffset=0;
+  let chargeLoaded=false,chargeLoading=false,serverClockOffset=0,nextChargeTry=0;
   function cacheCharge(q){if(q&&['blade','spear','bell'].includes(q.group)){chargeCache.set(q.group,{charge:Math.max(0,Math.min(100,Number(q.charge)||0)),activeUntil:Number(q.activeUntil)||0,cooldownUntil:Number(q.cooldownUntil)||0})}}
-  async function loadCharges(){if(chargeLoading||chargeLoaded)return;chargeLoading=true;try{const r=await nativeFetch('/api/world/combat/weapon-charge',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)return;const j=await r.json();serverClockOffset=Number(j.serverNow)-Date.now();for(const q of j.charges||[])if(!chargeCache.has(q.group))cacheCharge(q);chargeLoaded=true}catch{}finally{chargeLoading=false}}
+  async function loadCharges(){if(chargeLoading||chargeLoaded||Date.now()<nextChargeTry||document.hidden)return;chargeLoading=true;nextChargeTry=Date.now()+5000;try{const r=await nativeFetch('/api/world/combat/weapon-charge',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)return;const j=await r.json();serverClockOffset=Number(j.serverNow)-Date.now();for(const q of j.charges||[])if(!chargeCache.has(q.group))cacheCharge(q);chargeLoaded=true}catch{}finally{chargeLoading=false}}
   const paintCharge=()=>{const state=window.localTest?.state,weapon=state?.weapon,entry=chargeNames[weapon],anchor=document.getElementById('huntToggle'),rect=anchor?.getBoundingClientRect(),gourd=finished&&weapon==='test_gourd';
     root.toggleAttribute('data-smd-gourd',!!gourd);
     if(!finished||(!entry&&!gourd)||!rect?.width||!rect.height||!Number(state?.hp)||Number(state?.hp)<=0){chargeHud.hidden=true;return}
@@ -314,7 +331,7 @@
     }
   }
   function refreshBellAura(){if(bellAuraActive()){if(!auraFrame)auraFrame=requestAnimationFrame(drawBellAura)}else{if(auraFrame)cancelAnimationFrame(auraFrame);auraFrame=0;bellAura.hidden=true}}
-  const chargeTimer=setInterval(()=>{paintCharge();refreshBellAura()},250);
+  const chargeTimer=setInterval(()=>{if(!document.hidden){paintCharge();refreshBellAura()}},250);
   window.addEventListener('smd-weapon-charge',refreshBellAura);
   document.addEventListener('visibilitychange',refreshBellAura);
   window.addEventListener('beforeunload',()=>{if(auraFrame)cancelAnimationFrame(auraFrame);bellAura.remove()},{once:true});
