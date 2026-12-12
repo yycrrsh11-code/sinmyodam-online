@@ -31,6 +31,20 @@ export function parseGameDefinitions(source){
   const chuksaManual=catalog.items?.manual_whirlwind;if(chuksaManual)chuksaManual.name='축사경 기술서';
   const focus=catalog.skills?.find(k=>k.id==='focus');if(focus)Object.assign(focus,{effectKey:'hit',amount:10,durationMs:20000});
   const swift=catalog.skills?.find(k=>k.id==='swift');if(swift)Object.assign(swift,{effectKey:'dodge',amount:10,durationMs:20000});
+  // Mirror the approved streamed client skill overrides in server authority.
+  const editSkill=(id,patch)=>{const k=catalog.skills?.find(x=>x.id===id);if(k)Object.assign(k,patch)};
+  const editRule=(id,patch)=>{if(procRules[id])Object.assign(procRules[id],patch)};
+  editSkill('fire_talisman',{effect:'buff',effectKey:'reduction',amount:.15,durationMs:10000});
+  editRule('fire_talisman',{group:'support'});
+  editSkill('soul_ring',{name:'팔문경',growth:{effect:'damage',maxBonus:.15}});
+  editRule('soul_ring',{cooldownMs:5000});
+  editSkill('heal',{name:'정심경'});editRule('heal',{cooldownMs:8000});
+  editSkill('cleanse',{name:'안토지신주',effect:'buff',effectKey:'physicalAttack',amount:.10,durationMs:15000,growth:{effect:'buff',maxBonus:.08}});
+  editRule('cleanse',{cooldownMs:15000});
+  editSkill('barrier',{name:'팔문금사진경',effect:'damage',target:'circleTarget',radius:2.5,maxTargets:6,damageOverTime:{durationMs:5000,intervalMs:1000,perHitCoefficient:1/6},growth:{effect:'damage',maxBonus:0}});
+  editRule('barrier',{trigger:'basicHit',group:'attack',cooldownMs:30000});
+  editSkill('divine_ring',{name:'백살제해경',coefficient:.8,perHitCoefficient:.8,effect:'heal',target:'circleSelf',radius:2.5,maxTargets:6,materials:{}});
+  editRule('divine_ring',{cooldownMs:50000});
   const spawns=(meta.spawns||[]).flatMap(s=>{
     const p=content.profiles?.[s.monsterId];if(!p||typeof s.id!=='string')return[];
     return [{id:s.id,zoneId:String(s.region||'field'),monsterId:s.monsterId,name:String(meta.assets?.[s.monsterId]?.name||s.monsterId),x:Number(s.x),y:Number(s.y),respawnMs:Math.max(5000,Math.min(120000,Number(s.respawnMs)||15000))}];

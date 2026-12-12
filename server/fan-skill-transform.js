@@ -2,6 +2,7 @@ import { Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
 const replacements = [
+  ["fire_talisman:[.09,.19,5000,'basicHit','attack']", "fire_talisman:[.09,.19,5000,'basicHit','support']"],
   [
     '"description":"단일 대상 · 190% · 1타","projectile":true',
     '"description":"요괴를 퇴마하는 기본 주문 · 단일 대상 · 190% · 1타","projectile":true'

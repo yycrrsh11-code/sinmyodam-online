@@ -33,8 +33,14 @@
     play(M[e.id],q);
     if(!remote)window.__smdWorldSocket?.send({type:'combatEvent',event:{id:e.id,phase:'start',at:e.at,hit:e.hit||0,caster:e.caster,target:selfCentered?e.caster:e.target,eventId:e.key??e.eventId}});
   }
-  let orig=null;
-  Object.defineProperty(window,'sinmyodamSpellVfxCast',{configurable:true,get(){return function(e,j,c){if(M[e?.id])cast(e,c?.origin,c?.target,false);else return orig?.(e,j,c)}},set(f){orig=typeof f==='function'?f:null}});
+  const previous=Object.getOwnPropertyDescriptor(window,'sinmyodamSpellVfxCast');
+  let orig=typeof previous?.get==='function'?previous.get.call(window):window.sinmyodamSpellVfxCast;
+  function dispatch(e,j,c){
+    if(M[e?.id])return cast(e,c?.origin,c?.target,false);
+    const handler=typeof previous?.get==='function'?previous.get.call(window):orig;
+    return handler?.(e,j,c);
+  }
+  Object.defineProperty(window,'sinmyodamSpellVfxCast',{configurable:true,get:()=>dispatch,set(f){if(f===dispatch)return;if(typeof previous?.set==='function')previous.set.call(window,f);else orig=typeof f==='function'?f:null}});
   addEventListener('smd-world-message',e=>{
     const m=e.detail;if(m?.type!=='combatEvent')return;
     if(m.event?.id==='fan_spirit')return;

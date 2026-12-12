@@ -45,25 +45,23 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;last=0;if(layer)layer.hidden=true}else if(simElapsed<5000||Number(sword.runtime?.stats?.().active)>0){if(simElapsed>0)wake()}});
 
   let current=window.sinmyodamSpellVfxCast||null;
-  const wrap=fn=>{
-    if(typeof fn!=='function'||fn.__smdSwordWrapped)return fn;
-    const wrapped=function(event,state,points){
-      try{fn(event,state,points);}
-      finally{
-        const key=keyBySkill[event?.id];
-        if(key&&event.phase==='start'&&points?.origin&&points?.target&&game){
-          const r=game.getBoundingClientRect();
-          const local=p=>({x:Number(p.x)-r.left,y:Number(p.y)-r.top});
-          try{sword.cast(key,{origin:local(points.origin),target:local(points.target),targetId:event.eventId==null?undefined:String(event.eventId)});simElapsed=0;wake();}
-          catch(err){console.warn('Sword VFX cast skipped',err);}
-        }
+  function dispatch(event,state,points){
+    try { if(typeof current==='function')current(event,state,points); }
+    finally {
+      const key=keyBySkill[event?.id];
+      if(key&&event.phase==='start'&&points?.origin&&points?.target){
+        if(!game)startDrawLoop();
+        if(!game)return;
+        const r=game.getBoundingClientRect();
+        const local=p=>({x:Number(p.x)-r.left,y:Number(p.y)-r.top});
+        try{sword.cast(key,{origin:local(points.origin),target:local(points.target),targetId:event.eventId==null?undefined:String(event.eventId)});simElapsed=0;wake();}
+        catch(err){console.warn('Sword VFX cast skipped',err);}
       }
-    };
-    Object.defineProperty(wrapped,'__smdSwordWrapped',{value:true});
-    return wrapped;
-  };
+    }
+  }
+  // A callable hook must exist even if the foundation never assigns one.
   Object.defineProperty(window,'sinmyodamSpellVfxCast',{
-    configurable:true,get:()=>current,set:fn=>{current=wrap(fn);}
+    configurable:true,get:()=>dispatch,set:fn=>{if(fn!==dispatch)current=typeof fn==='function'?fn:null;}
   });
   startDrawLoop();
 })();
