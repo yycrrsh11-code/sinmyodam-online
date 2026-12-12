@@ -15,10 +15,10 @@ export async function queueCompanionStrike(db,world,defs,characterId,request,now
   const {companion,special,source:pet}=eligible;
   await tx.query('INSERT INTO smd_companion_attack_state(character_id,companion_id,monster_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[characterId,companionId,companion.monsterId]);
   const state=(await tx.query('SELECT monster_id AS "monsterId",attack_count AS count,reserve,next_special_ms AS "nextSpecial",next_attack_ms AS "nextAttack" FROM smd_companion_attack_state WHERE character_id=$1 AND companion_id=$2 FOR UPDATE',[characterId,companionId])).rows[0];
-  if(!state||state.monsterId!==companion.monsterId||Number(state.nextAttack)>now){await tx.query('ROLLBACK');return {success:false,reason:'cooldown'}}
-  // Persist idempotency in the existing combat request journal before scheduling hits.
+  // Check the request journal under the locked companion row, before the cooldown rejection.
   const key='companion:'+requestId+':'+companionId,prior=(await tx.query('SELECT result FROM smd_world_combat_requests WHERE character_id=$1 AND request_id=$2',[characterId,key])).rows[0];
   if(prior){await tx.query('ROLLBACK');return prior.result}
+  if(!state||state.monsterId!==companion.monsterId||Number(state.nextAttack)>now){await tx.query('ROLLBACK');return {success:false,reason:'cooldown'}}
   const budget=companionAttackBudget(companion,special,state,now,Number(pet.furyUntil)>now?Number(pet.fury)||0:0);
   let nearby=[];
   if(budget.special&&special.kind==='area'){
