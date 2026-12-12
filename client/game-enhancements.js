@@ -28,7 +28,7 @@
     #smd-entry-loading[hidden]{display:none}
     .smd-entry-card{width:min(430px,calc(100vw - 32px));text-align:center;background:linear-gradient(145deg,#f4e8ca,#dfc89b);color:#493b28;border:2px solid #9b783e;border-radius:16px;padding:24px 20px;box-shadow:0 15px 50px #0008}
     .smd-entry-mark{font-size:12px;letter-spacing:.35em;color:#8b6428;margin-bottom:5px}.smd-entry-card h2{margin:4px 0 8px;font-size:20px}.smd-entry-stage{min-height:1.4em;margin:0 0 16px;color:#67553a;font-size:14px}.smd-entry-track{height:16px;border:1px solid #9a7a45;border-radius:99px;background:#f5eddc;overflow:hidden;box-shadow:inset 0 2px 5px #7e602633}.smd-entry-track i{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8d6730,#c09a4c,#8d6730);transition:width .25s ease;position:relative}.smd-entry-track i:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,#fff8 45%,transparent 75%);animation:smd-shimmer 1.1s linear infinite}.smd-entry-percent{display:block;margin-top:10px;font-size:24px;color:#68491c}.smd-entry-retry,.smd-entry-reload{margin:14px 4px 0;min-height:44px;padding:8px 18px;border:1px solid #8c6a35;border-radius:9px;background:#f8eed5;color:#493b28;font:inherit;font-weight:700;touch-action:manipulation}.smd-entry-retry[hidden],.smd-entry-reload[hidden]{display:none}@keyframes smd-shimmer{to{transform:translateX(180%)}}
-    #smd-remote-layer{position:fixed;inset:0;z-index:8;pointer-events:none}.smd-remote{position:absolute;transform:translate(-50%,-100%);display:grid;justify-items:center;gap:2px;filter:drop-shadow(0 2px 2px #0008);transition:left .18s linear,top .18s linear}.smd-remote .smd-remote-name{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;border:1px solid #a99058;border-radius:6px;background:#f0e2c1e8;color:#4e3c25;font-size:11px}.smd-remote .smd-remote-dot{width:26px;height:34px;border:2px solid #e9d6a0;border-radius:48% 48% 42% 42%;background:linear-gradient(145deg,#6f8b69,#344f43);box-shadow:0 0 0 2px #6f5430}.smd-remote .smd-remote-dir{position:absolute;top:31px;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:9px solid #e3c37e}
+    #smd-remote-layer{position:fixed;inset:0;z-index:8;pointer-events:none}.smd-remote{position:absolute;transform:translate(-50%,-100%);display:grid;justify-items:center;gap:2px;filter:drop-shadow(0 2px 2px #0008);transition:left .18s linear,top .18s linear}.smd-remote[hidden]{display:none!important}.smd-remote .smd-remote-name{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;border:1px solid #a99058;border-radius:6px;background:#f0e2c1e8;color:#4e3c25;font-size:11px}.smd-remote .smd-remote-dot{width:26px;height:34px;border:2px solid #e9d6a0;border-radius:48% 48% 42% 42%;background:linear-gradient(145deg,#6f8b69,#344f43);box-shadow:0 0 0 2px #6f5430}.smd-remote .smd-remote-dir{position:absolute;top:31px;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:9px solid #e3c37e}
     
     #smd-custom-dialog{position:fixed;z-index:2147483645;inset:0;display:grid;place-items:center;background:#0e1712a8;padding:18px}#smd-custom-dialog[hidden]{display:none}.smd-dialog-card{width:min(390px,calc(100vw - 32px));background:#f3e6c8;color:#4b3b27;border:2px solid #9b793f;border-radius:12px;padding:18px;box-shadow:0 12px 40px #0009}.smd-dialog-card p{margin:0 0 16px;white-space:pre-wrap;word-break:keep-all}.smd-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.smd-dialog-actions button{min-height:44px;padding:7px 17px;border:1px solid #947342;border-radius:8px;background:#fbf0d5;color:#4b3b27;font:inherit}.smd-dialog-actions button.primary{background:#765a32;color:#fff7e8}
     select.smd-native-hidden{appearance:none!important;-webkit-appearance:none!important;color:transparent!important;text-shadow:0 0 0 transparent!important;background-image:none!important}
@@ -84,7 +84,7 @@
     if (!data?.characterId || String(data.characterId)===String(identity.characterId)) return;
     let item=remotes.get(String(data.characterId));
     if(!item){ const el=document.createElement('div'); el.className='smd-remote'; el.innerHTML='<span class="smd-remote-name"></span><i class="smd-remote-dot"></i><i class="smd-remote-dir"></i>'; layer.append(el); item={el,x:Number(data.x)||0,y:Number(data.y)||0,targetX:Number(data.x)||0,targetY:Number(data.y)||0,zoneId:data.zoneId}; remotes.set(String(data.characterId),item); }
-    item.targetX=Number(data.x)||0; item.targetY=Number(data.y)||0; item.zoneId=String(data.zoneId||'field');if(data.state)item.state=data.state; item.el.querySelector('.smd-remote-name').textContent=data.name||'접속자'; item.el.querySelector('.smd-remote-dir').style.transform=`rotate(${(Number(data.direction)||0)*45}deg)`; item.el.hidden=item.zoneId!==zone();wakeRemotes();
+    item.targetX=Number(data.x)||0; item.targetY=Number(data.y)||0; item.zoneId=String(data.zoneId||'field');if(data.state)item.state=data.state; const name=data.name||'접속자',direction=`rotate(${(Number(data.direction)||0)*45}deg)`;if(item.name!==name){item.el.querySelector('.smd-remote-name').textContent=name;item.name=name}if(item.direction!==direction){item.el.querySelector('.smd-remote-dir').style.transform=direction;item.direction=direction}const hidden=item.zoneId!==zone();if(item.el.hidden!==hidden)item.el.hidden=hidden;wakeRemotes();
   }
   function removeRemote(id){ const item=remotes.get(String(id)); if(item){item.el.remove();remotes.delete(String(id));} }
   let remoteFrame=0,lastRemotePaint=0;
@@ -150,7 +150,8 @@
   document.body.append(environmentBadge);
   const smdEnvironment=(()=>{
     const cycleMs=60*60*1000,dayMs=40*60*1000,weatherMs=12*60*1000;
-    const weatherNames=['맑음','비','안개','바람','눈'],statBase=new WeakMap(),statPhase=new WeakMap();
+    const weatherNames=['맑음','비','안개','바람','눈'],weatherGlyphs=['☀','☂','霧','風','❄'],statBase=new WeakMap(),statPhase=new WeakMap();
+    let environmentBadgeKey=null;
     const hash=text=>{let h=2166136261;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return h>>>0};
     function state(){
       const now=Date.now(),within=((now%cycleMs)+cycleMs)%cycleMs,night=within>=dayMs;
@@ -170,7 +171,8 @@
     }
     function paintWorld(ctx,now=performance.now()){
       if(!ctx?.canvas)return;const st=state(),w=ctx.canvas.width,h=ctx.canvas.height;
-      const weatherGlyph=['☀','☂','霧','風','❄'][st.weatherIndex];environmentBadge.innerHTML='<span aria-hidden="true">'+(st.night?'☾':'☼')+'</span><span>'+(st.night?'밤':'낮')+'</span><i>·</i><span aria-hidden="true">'+weatherGlyph+'</span><span>'+st.weather+'</span>';
+      const badgeKey=(st.night?5:0)+st.weatherIndex;
+      if(environmentBadgeKey!==badgeKey){environmentBadge.innerHTML='<span aria-hidden="true">'+(st.night?'☾':'☼')+'</span><span>'+(st.night?'밤':'낮')+'</span><i>·</i><span aria-hidden="true">'+weatherGlyphs[st.weatherIndex]+'</span><span>'+st.weather+'</span>';environmentBadgeKey=badgeKey;}
       ctx.save();ctx.setTransform(1,0,0,1,0,0);
       if(st.blend>.001){ctx.fillStyle='rgba(12,19,48,'+(0.30*st.blend)+')';ctx.fillRect(0,0,w,h);const glow=ctx.createRadialGradient(w*.53,h*.49,0,w*.53,h*.49,Math.min(w,h)*.52);glow.addColorStop(0,'rgba(56,70,111,'+(.16*st.blend)+')');glow.addColorStop(1,'rgba(15,21,48,0)');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h)}else{ctx.fillStyle='rgba(238,195,123,.035)';ctx.fillRect(0,0,w,h)}
       const phase=now/1000;
