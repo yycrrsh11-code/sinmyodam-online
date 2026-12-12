@@ -174,8 +174,12 @@
   const originalNotice=window.uxNotice3;
   if(typeof originalNotice==='function') window.uxNotice3=(message,...args)=>{if(/재료 획득|연속 채집|연속 제작|제작 완료/.test(String(message)))return;return originalNotice.call(window,message,...args)};
   setInterval(hideMaterialBanner,250);
-  const tameObserver=new MutationObserver(()=>{const recent=performance.now()-(window.__smdLastTameClick||0)<1500;document.querySelectorAll('#tameAction32,.tame32,[data-tame-error]').forEach(el=>{if(!recent&&/슬롯|가득|불가능|이미 데리고/.test(el.textContent||''))el.hidden=true;});});
-  tameObserver.observe(document.body,{subtree:true,childList:true,characterData:true});
+  // Keep native target, range, channel and disabled-button rules intact.
+  // Only suppress unsolicited dedicated error banners, never the taming panel.
+  const tameErrorTimer=setInterval(()=>{const recent=performance.now()-(window.__smdLastTameClick||0)<1500;if(!recent)document.querySelectorAll('[data-tame-error]').forEach(el=>{if(/슬롯|가득|불가능|이미 데리고/.test(el.textContent||''))el.hidden=true})},500);
+  const tameGateStyle=document.createElement('style');
+  tameGateStyle.textContent='html:not([data-smd-gourd]) #tameAction32{display:none!important}';
+  document.head.append(tameGateStyle);
 
   // Replace the artwork in each native menu tile. Do not prepend a second icon:
   // that caused overlapping artwork on mobile.
@@ -202,10 +206,41 @@
   chargeTrack.style.cssText='height:5px;border-radius:4px;background:#8e79533b;overflow:hidden';
   chargeFill.style.cssText='height:100%;width:0%;transition:width .15s linear;border-radius:4px';
   chargeTrack.append(chargeFill);chargeHud.append(chargeLabel,chargeTrack);document.body.append(chargeHud);
+  const tameSlots=document.createElement('div');tameSlots.style.cssText='display:none;gap:3px;height:9px;margin-top:2px';
+  chargeHud.append(tameSlots);
+  function readGourdSlots(view,weapon){
+    if(weapon!=='test_gourd')return null;
+    const t=view?.tamingV32||view?.world?.tamingV32;
+    if(t?.equipped!==true||!Number.isInteger(t.slots)||t.slots<1||t.slots>5||!Number.isInteger(t.used)||t.used<0)return null;
+    return {capacity:t.slots,used:t.used,states:Array.from({length:t.slots},(_,i)=>i<t.used?'occupied':'empty')};
+  }
+  let tameSlotSignature='';
+  function paintGourdSlots(q){
+    const signature=q.capacity+':'+q.used;
+    if(signature===tameSlotSignature)return;
+    tameSlotSignature=signature;
+    chargeLabel.textContent='동행 '+q.used+'/'+q.capacity+'칸';
+    tameSlots.replaceChildren(...q.states.map(state=>{
+      const slot=document.createElement('span');
+      slot.style.cssText='flex:1;min-width:0;border-radius:2px;border:1px solid #a98c58;background:'+(state==='occupied'?'#668d82':'#ded3b9')+';box-shadow:inset 0 1px 1px #fff4';
+      return slot;
+    }));
+    tameSlots.setAttribute('role','img');tameSlots.setAttribute('aria-label','동행 슬롯 '+q.used+'칸 사용, 최대 '+q.capacity+'칸');
+  }
   let chargeLoaded=false,chargeLoading=false,serverClockOffset=0;
   function cacheCharge(q){if(q&&['blade','spear','bell'].includes(q.group)){chargeCache.set(q.group,{charge:Math.max(0,Math.min(100,Number(q.charge)||0)),activeUntil:Number(q.activeUntil)||0,cooldownUntil:Number(q.cooldownUntil)||0})}}
   async function loadCharges(){if(chargeLoading||chargeLoaded)return;chargeLoading=true;try{const r=await nativeFetch('/api/world/combat/weapon-charge',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)return;const j=await r.json();serverClockOffset=Number(j.serverNow)-Date.now();for(const q of j.charges||[])if(!chargeCache.has(q.group))cacheCharge(q);chargeLoaded=true}catch{}finally{chargeLoading=false}}
-  const paintCharge=()=>{const entry=chargeNames[window.localTest?.state?.weapon],anchor=document.getElementById('huntToggle'),rect=anchor?.getBoundingClientRect();if(!finished||!entry||!rect?.width||!rect.height){chargeHud.hidden=true;return}if(!chargeLoaded)loadCharges();const [group,label,color]=entry,q=chargeCache.get(group)||{charge:0},now=Date.now()+serverClockOffset,active=q.activeUntil>now,cooling=!active&&q.cooldownUntil>now;
+  const paintCharge=()=>{const state=window.localTest?.state,weapon=state?.weapon,entry=chargeNames[weapon],anchor=document.getElementById('huntToggle'),rect=anchor?.getBoundingClientRect(),gourd=finished&&weapon==='test_gourd';
+    root.toggleAttribute('data-smd-gourd',!!gourd);
+    if(!finished||(!entry&&!gourd)||!rect?.width||!rect.height||!Number(state?.hp)||Number(state?.hp)<=0){chargeHud.hidden=true;return}
+    if(gourd){
+      const q=readGourdSlots(currentState(),weapon);
+      if(!q){chargeHud.hidden=true;return}
+      chargeHud.hidden=false;chargeHud.style.left=Math.max(4,Math.min(innerWidth-108,rect.left+(rect.width-104)/2))+'px';chargeHud.style.top=Math.max(4,rect.top-35)+'px';
+      chargeTrack.style.display='none';tameSlots.style.display='flex';paintGourdSlots(q);return;
+    }
+    tameSlotSignature='';tameSlots.style.display='none';chargeTrack.style.display='';
+    if(!chargeLoaded)loadCharges();const [group,label,color]=entry,q=chargeCache.get(group)||{charge:0},now=Date.now()+serverClockOffset,active=q.activeUntil>now,cooling=!active&&q.cooldownUntil>now;
     chargeHud.hidden=false;chargeHud.style.left=Math.max(4,Math.min(innerWidth-108,rect.left+(rect.width-104)/2))+'px';chargeHud.style.top=Math.max(4,rect.top-31)+'px';chargeFill.style.background=color;
     chargeLabel.textContent=active?label+' 강화 '+Math.ceil((q.activeUntil-now)/1000)+'초':cooling?label+' 대기 '+Math.ceil((q.cooldownUntil-now)/1000)+'초':label+' '+Math.floor(q.charge)+'%';
     chargeFill.style.width=(active?Math.min(100,(q.activeUntil-now)/200):cooling?0:q.charge)+'%';
@@ -245,8 +280,7 @@
   document.addEventListener('visibilitychange',refreshBellAura);
   window.addEventListener('beforeunload',()=>{if(auraFrame)cancelAnimationFrame(auraFrame);bellAura.remove()},{once:true});
   window.addEventListener('beforeunload',()=>clearInterval(chargeTimer),{once:true});
-  const gourdTameGate=setInterval(()=>{const button=document.getElementById('tameAction32');if(!button)return;const state=window.localTest?.state;button.hidden=state?.weapon!=='test_gourd';},250);
-  window.addEventListener('beforeunload',()=>{clearInterval(gourdTameGate);menuIconObserver.disconnect()},{once:true});
+  window.addEventListener('beforeunload',()=>{clearInterval(tameErrorTimer);menuIconObserver.disconnect();root.removeAttribute('data-smd-gourd')},{once:true});
 
   async function boot(){
     if(booting||finished)return;
