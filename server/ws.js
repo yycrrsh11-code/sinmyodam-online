@@ -2,6 +2,9 @@ import {WebSocketServer} from 'ws';
 import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateMonsterHit,deriveHpRegenPerSecond,derivePlayerMaxHp} from './combat-runtime.js';
 import {eligibleHealTarget,chooseHealTarget,healAmount} from './party-heal.js';
+import {deriveCombatStats} from './combat-stats.js';
+import {calculateHealSkill} from './combat-skills.js';
+import {skillWeaponFit} from './combat-basic.js';
 
 export function attachWorld(server,db,getDefinitions=()=>null){
   const wss=new WebSocketServer({noServer:true}),peers=new Map(),entities=new Map();
@@ -108,12 +111,13 @@ export function attachWorld(server,db,getDefinitions=()=>null){
       if(m.type==='partyHeal'&&Number.isFinite(Number(m.amount))){
         if(peer.healRequestBusy||!peer.state||peer.state.hp<=0||peer.reviving)return;
         const skillId=m.skillId==='divine_ring'?'divine_ring':m.skillId==='heal'?'heal':null;
-        if(!skillId)return;const amount=Math.max(0,Math.min(10000000,Number(m.amount)));if(!amount)return;
+        if(!skillId)return;// Client amount is a visual hint only; calculate actual healing from server definitions.
         peer.healRequestBusy=true;
         try{
           const saved=(await db.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1',[id])).rows[0]?.save_data||peer.saveData;
-          const s=saved?.s,skill=getDefinitions()?.catalog?.skills?.find(k=>k.id===skillId);
-          if(s?.weapon!=='test_bell'||!skill||!s.learned?.[skillId]||!(s.slots?.active||[]).includes(skillId)||Object.entries(skill.requiredTraining||{}).some(([k,v])=>Number(s.skills?.[k]||0)<v)||Object.entries(skill.requiredStats||{}).some(([k,v])=>Number(s.stats?.[k]||0)<v))return;
+          const defs=getDefinitions(),s=saved?.s,skill=defs?.catalog?.skills?.find(k=>k.id===skillId),weapon=defs?.catalog?.weapons?.[s?.weapon];
+          if(!skill||!skillWeaponFit(skill,weapon,defs.catalog)||s?.proc138?.enabled?.[skillId]===false||!s.learned?.[skillId]||!(s.slots?.active||[]).includes(skillId)||Object.entries(skill.requiredTraining||{}).some(([k,v])=>Number(s.skills?.[k]||0)<v)||Object.entries(skill.requiredStats||{}).some(([k,v])=>Number(s.stats?.[k]||0)<v))return;
+          const amount=calculateHealSkill(saved,skill,defs,deriveCombatStats(saved,defs));if(!amount)return;
           const membership=(await db.query('SELECT b.character_id,b.party_id FROM smd_world_party_members a JOIN smd_world_party_members b ON a.party_id=b.party_id WHERE a.character_id=$1',[id])).rows;
           const partyId=membership[0]?.party_id||null;
           const members=[peer,...membership.map(r=>peers.get(String(r.character_id))).filter(p=>p&&p!==peer)];
