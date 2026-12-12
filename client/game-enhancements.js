@@ -299,26 +299,29 @@
   chargeTrack.style.cssText='height:5px;border-radius:4px;background:#8e79533b;overflow:hidden';
   chargeFill.style.cssText='height:100%;width:0%;transition:width .15s linear;border-radius:4px';
   chargeTrack.append(chargeFill);chargeHud.append(chargeLabel,chargeTrack);document.body.append(chargeHud);
-  const tameSlots=document.createElement('div');tameSlots.style.cssText='display:none;gap:3px;height:9px;margin-top:2px';
+  const tameSlots=document.createElement('div');
+  tameSlots.style.cssText='display:none;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;gap:2px;height:34px';
   chargeHud.append(tameSlots);
   function readGourdSlots(view,weapon){
     if(weapon!=='test_gourd')return null;
     const t=view?.tamingV32||view?.world?.tamingV32;
     if(t?.equipped!==true||!Number.isInteger(t.slots)||t.slots<1||t.slots>5||!Number.isInteger(t.used)||t.used<0)return null;
-    return {capacity:t.slots,used:t.used,states:Array.from({length:t.slots},(_,i)=>i<t.used?'occupied':'empty')};
+    return {capacity:t.slots,used:t.used};
   }
   let tameSlotSignature='';
   function paintGourdSlots(q){
     const signature=q.capacity+':'+q.used;
     if(signature===tameSlotSignature)return;
     tameSlotSignature=signature;
-    chargeLabel.textContent='동행 '+q.used+'/'+q.capacity+'칸';
-    tameSlots.replaceChildren(...q.states.map(state=>{
+    tameSlots.replaceChildren(...Array.from({length:5},(_,i)=>{
       const slot=document.createElement('span');
-      slot.style.cssText='flex:1;min-width:0;aspect-ratio:1;border-radius:3px;border:1px solid #a98c58;background-color:'+(state==='occupied'?'#668d82':'#ded3b9')+';background-image:url(/assets/ui-icons/gourd-slot.svg);background-size:cover;background-position:center;background-repeat:no-repeat;opacity:'+(state==='occupied'?'1':'0.42')+';box-shadow:inset 0 1px 1px #fff4';
+      const image=i<q.capacity?'gourd-filled':'gourd-empty';
+      slot.style.cssText='display:block;width:100%;height:34px;background:url(/assets/icons/'+image+'.svg?v=2) center/contain no-repeat';
+      slot.setAttribute('aria-hidden','true');
       return slot;
     }));
-    tameSlots.setAttribute('role','img');tameSlots.setAttribute('aria-label','동행 슬롯 '+q.used+'칸 사용, 최대 '+q.capacity+'칸');
+    tameSlots.setAttribute('role','img');
+    tameSlots.setAttribute('aria-label','호리병 5개 중 '+q.capacity+'개 열림, 동행 '+q.used+'명');
   }
   let chargeLoaded=false,chargeLoading=false,serverClockOffset=0,nextChargeTry=0;
   function cacheCharge(q){if(q&&['blade','spear','bell'].includes(q.group)){chargeCache.set(q.group,{charge:Math.max(0,Math.min(100,Number(q.charge)||0)),activeUntil:Number(q.activeUntil)||0,cooldownUntil:Number(q.cooldownUntil)||0})}}
@@ -329,10 +332,11 @@
     if(gourd){
       const q=readGourdSlots(currentState(),weapon);
       if(!q){chargeHud.hidden=true;return}
-      chargeHud.hidden=false;chargeHud.style.left=Math.max(4,Math.min(innerWidth-108,rect.left+(rect.width-104)/2))+'px';chargeHud.style.top=Math.max(4,rect.top-35)+'px';
-      chargeTrack.style.display='none';tameSlots.style.display='flex';paintGourdSlots(q);return;
+      chargeHud.hidden=false;chargeHud.style.width='170px';chargeHud.style.padding='3px 5px';
+      chargeHud.style.left=Math.max(4,Math.min(innerWidth-174,rect.right-170))+'px';chargeHud.style.top=Math.max(4,rect.top-45)+'px';
+      chargeLabel.style.display='none';chargeTrack.style.display='none';tameSlots.style.display='grid';paintGourdSlots(q);return;
     }
-    tameSlotSignature='';tameSlots.style.display='none';chargeTrack.style.display='';
+    tameSlotSignature='';tameSlots.style.display='none';chargeLabel.style.display='';chargeTrack.style.display='';chargeHud.style.width='104px';chargeHud.style.padding='3px 6px';
     if(!chargeLoaded)loadCharges();const [group,label,color]=entry,q=chargeCache.get(group)||{charge:0},now=Date.now()+serverClockOffset,active=q.activeUntil>now,cooling=!active&&q.cooldownUntil>now;
     chargeHud.hidden=false;chargeHud.style.left=Math.max(4,Math.min(innerWidth-108,rect.left+(rect.width-104)/2))+'px';chargeHud.style.top=Math.max(4,rect.top-31)+'px';chargeFill.style.background=color;
     chargeLabel.textContent=active?label+' 강화 '+Math.ceil((q.activeUntil-now)/1000)+'초':cooling?label+' 대기 '+Math.ceil((q.cooldownUntil-now)/1000)+'초':label+' '+Math.floor(q.charge)+'%';
