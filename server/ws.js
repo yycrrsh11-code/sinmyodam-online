@@ -1,6 +1,7 @@
 import {WebSocketServer} from 'ws';
 import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateMonsterHit,deriveHpRegenPerSecond,derivePlayerMaxHp} from './combat-runtime.js';
+import {eligibleHealTarget,chooseHealTarget,healAmount} from './party-heal.js';
 
 export function attachWorld(server,db,getDefinitions=()=>null){
   const wss=new WebSocketServer({noServer:true}),peers=new Map(),entities=new Map();
@@ -8,6 +9,13 @@ export function attachWorld(server,db,getDefinitions=()=>null){
   const zonePeers=(zone,fn,except)=>{for(const p of peers.values())if(p.authenticated&&p.zoneId===zone&&p.id!==except)fn(p)};
   const sameParty=async(a,b)=>{const r=await db.query('SELECT 1 FROM smd_world_party_members a JOIN smd_world_party_members b ON b.party_id=a.party_id WHERE a.character_id=$1 AND b.character_id=$2',[a,b]);return r.rowCount>0};
   const snapshot=p=>({type:'presence',playerId:p.playerId,characterId:p.characterId,name:p.name,zoneId:p.zoneId,x:p.x,y:p.y,direction:p.direction,connectedAt:p.connectedAt,state:p.state});
+  // Private lightweight state packets go only to members of the current party.
+  function partyPresence(p,online=true,force=false){
+    if(!p.partyId)return;const now=Date.now();
+    if(!force&&now-(p.lastPartyPresence||0)<200)return;p.lastPartyPresence=now;
+    const m={type:'partyPresence',partyId:String(p.partyId),characterId:String(p.id),online,zoneId:p.zoneId,x:p.x,y:p.y,state:p.state,at:now};
+    for(const q of peers.values())if(q!==p&&q.authenticated&&q.partyId===p.partyId)send(q,m);
+  }
   const loadedZones=new Set();
   // Coalesce position-only persistence per zone; live movement remains immediate.
   const movementWrites=new Map();
@@ -58,9 +66,9 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         const oldZone=peer.zoneId;peer.x=Math.max(-100000,Math.min(100000,m.x));peer.y=Math.max(-100000,Math.min(100000,m.y));peer.direction=Number.isInteger(m.direction)?Math.max(0,Math.min(7,m.direction)):peer.direction;peer.zoneId=String(m.zoneId||peer.zoneId||'field').slice(0,64);
         const moveNow=Date.now();if(!peer.moveWrite&&(oldZone!==peer.zoneId||moveNow-(peer.lastMoveWrite||0)>=750)){peer.lastMoveWrite=moveNow;const write=db.query('UPDATE smd_character_presence SET zone_id=$1,x=$2,y=$3,direction=$4,online=true,updated_at=now() WHERE character_id=$5',[peer.zoneId,peer.x,peer.y,peer.direction,id]);peer.moveWrite=write;write.catch(e=>console.warn('presence persist failed',e.code||e.name)).finally(()=>{if(peer.moveWrite===write)peer.moveWrite=null})}
         if(oldZone!==peer.zoneId){try{await loadZoneEntities(peer.zoneId)}catch(e){console.error('world zone hydrate failed',e)}zonePeers(oldZone,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:oldZone}),peer.id);for(const other of peers.values())if(other!==peer&&other.authenticated&&other.zoneId===peer.zoneId)send(peer,{type:'join',...snapshot(other)});send(peer,{type:'worldSnapshot',zoneId:peer.zoneId,entities:[...entityMap(peer.zoneId).values()]});peer.worldSnapshotSent=false}
-        broadcast(snapshot(peer),peer.zoneId);return;
+        broadcast(snapshot(peer),peer.zoneId);partyPresence(peer,true,oldZone!==peer.zoneId);return;
       }
-      if(m.type==='partySync'){peer.partyId=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[id])).rows[0]?.party_id||null;send(peer,{type:'partySynced',partyId:peer.partyId});return;}
+      if(m.type==='partySync'){const now=Date.now();if(now-(peer.lastPartySync||0)<500)return;peer.lastPartySync=now;peer.partyId=(await db.query('SELECT party_id FROM smd_world_party_members WHERE character_id=$1',[id])).rows[0]?.party_id||null;send(peer,{type:'partySynced',partyId:peer.partyId});partyPresence(peer,true,true);return;}
       if(m.type==='state'&&m.state&&typeof m.state==='object'){
         const movementNow=Date.now(),room=entityMap(peer.zoneId),delta=[],assignments=[],list=Array.isArray(m.entities)?m.entities.slice(0,Math.max(1,room.size)):[];
         for(const e of list){
@@ -84,6 +92,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         }
         peer.state={hp,maxHp,mp,maxMp,combatState:hp<=0?'dead':combatState,targetId,updatedAt:now};
         broadcast({type:'playerState',playerId:peer.playerId,characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,x:peer.x,y:peer.y,direction:peer.direction,state:peer.state});
+        partyPresence(peer,true,incomingHits.length>0);
         const incomingDamage=incomingHits.reduce((n,x)=>n+x.damage,0);if(incomingHits.length&&Date.now()-now>=150)console.info('incoming combat latency',JSON.stringify({elapsedMs:Date.now()-now,hits:incomingHits.length}));send(peer,{type:'playerCombatApplied',characterId:peer.characterId,hp,maxHp,damage:incomingDamage,hits:incomingHits});
         for(const hit of incomingHits)zonePeers(peer.zoneId,p=>send(p,{type:'playerCombatEvent',characterId:id,name:peer.name,...hit,hp,maxHp}),peer.id);
         if(!peer.runtimeWrite&&now-peer.lastStateSave>2000){peer.lastStateSave=now;const write=db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,hp,maxHp,mp,maxMp,peer.state.combatState,targetId,peer.x,peer.y,peer.direction]);peer.runtimeWrite=write;write.catch(e=>console.warn('runtime persist failed',e.code||e.name)).finally(()=>{if(peer.runtimeWrite===write)peer.runtimeWrite=null})}
@@ -95,14 +104,42 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         const e=m.event;if(!['start','impact'].includes(e.phase)||e.id.length>80||e.id==='bow_weakness')return;
         broadcast({type:'combatEvent',characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,event:{...e,sourceCharacterId:peer.characterId,sourceName:peer.name}});return;
       }
-      if(m.type==='partyHeal'&&typeof m.targetId==='string'&&Number.isFinite(Number(m.amount))){
-        const target=peers.get(m.targetId),amount=Math.max(0,Math.min(10000000,Number(m.amount))),skillId=m.skillId==='divine_ring'?'divine_ring':'heal';
-        const selfHeal=String(target?.id)===String(peer.id);if(!amount||!target?.authenticated||!target.state||(!selfHeal&&(!peer.partyId||!await sameParty(id,target.id)))||target.zoneId!==peer.zoneId)return;
-        const apply=(p,value)=>{if(!p?.authenticated||peers.get(p.id)!==p||!p.state||!(Number(p.state.hp)>0)||p.reviving||p.zoneId!==peer.zoneId||!peer.authenticated||peers.get(peer.id)!==peer||!(Number(peer.state?.hp)>0)||peer.reviving||Math.hypot(p.x-peer.x,p.y-peer.y)>(skillId==='divine_ring'?2.5:6))return;const previous=p.state.hp,hp=Math.min(p.state.maxHp,previous+Math.min(value,Math.max(1,p.state.maxHp*.5)));if(hp<=previous)return;p.state={...p.state,hp,updatedAt:Date.now()};send(p,{type:'partyHealApplied',skillId,sourceCharacterId:peer.id,sourceName:peer.name,targetCharacterId:p.id,amount:hp-previous,hp,maxHp:p.state.maxHp});zonePeers(p.zoneId,q=>send(q,{type:'playerState',playerId:p.playerId,characterId:p.id,name:p.name,zoneId:p.zoneId,x:p.x,y:p.y,direction:p.direction,state:p.state}),p.id)};
-        if(skillId==='divine_ring'){
-          const group=peer.partyId?[...peers.values()].filter(p=>p.authenticated&&p.partyId===peer.partyId&&p.zoneId===peer.zoneId&&p.state&&Math.hypot(p.x-peer.x,p.y-peer.y)<=2.5):[peer];
-          for(let n=0;n<4;n++)setTimeout(()=>{for(const p of group)apply(p,amount)},n*1000);
-        }else apply(target,amount);
+      if(m.type==='partyHeal'&&Number.isFinite(Number(m.amount))){
+        if(peer.healRequestBusy||!peer.state||peer.state.hp<=0||peer.reviving)return;
+        const skillId=m.skillId==='divine_ring'?'divine_ring':m.skillId==='heal'?'heal':null;
+        if(!skillId)return;const amount=Math.max(0,Math.min(10000000,Number(m.amount)));if(!amount)return;
+        peer.healRequestBusy=true;
+        try{
+          const saved=(await db.query('SELECT save_data FROM smd_character_saves WHERE character_id=$1',[id])).rows[0]?.save_data||peer.saveData;
+          const s=saved?.s,skill=getDefinitions()?.catalog?.skills?.find(k=>k.id===skillId);
+          if(s?.weapon!=='test_bell'||!skill||!s.learned?.[skillId]||!(s.slots?.active||[]).includes(skillId)||Object.entries(skill.requiredTraining||{}).some(([k,v])=>Number(s.skills?.[k]||0)<v)||Object.entries(skill.requiredStats||{}).some(([k,v])=>Number(s.stats?.[k]||0)<v))return;
+          const membership=(await db.query('SELECT b.character_id,b.party_id FROM smd_world_party_members a JOIN smd_world_party_members b ON a.party_id=b.party_id WHERE a.character_id=$1',[id])).rows;
+          const partyId=membership[0]?.party_id||null;
+          const members=[peer,...membership.map(r=>peers.get(String(r.character_id))).filter(p=>p&&p!==peer)];
+          const target=skillId==='heal'?chooseHealTarget(peer,members):null;
+          const group=skillId==='divine_ring'?members.filter(p=>eligibleHealTarget(peer,p,2.5)):target?[target]:[];
+          if(!group.length||!group.some(p=>Number(p.state.hp)<Number(p.state.maxHp)))return;
+          const now=Date.now(),cooldownMs=skillId==='divine_ring'?50000:8000;
+          const claim=await db.query(`INSERT INTO smd_character_skill_cooldowns(character_id,skill_id,next_at) VALUES($1,$2,to_timestamp($3/1000.0)) ON CONFLICT(character_id,skill_id) DO UPDATE SET next_at=EXCLUDED.next_at WHERE smd_character_skill_cooldowns.next_at<=to_timestamp($4/1000.0) RETURNING skill_id`,[id,skillId,now+cooldownMs,now]);if(!claim.rowCount)return;
+          const initialZone=peer.zoneId;
+          const apply=async p=>{
+            // Await existing incoming damage before reading HP. Recheck after awaits.
+            try{await p.stateTask}catch{}
+            if(peers.get(id)!==peer||peers.get(p.id)!==p||peer.zoneId!==initialZone||!eligibleHealTarget(peer,p,skillId==='divine_ring'?2.5:6))return;
+            if(p!==peer){if(!partyId||!await sameParty(id,p.id))return;}
+            if(peers.get(id)!==peer||peers.get(p.id)!==p||peer.zoneId!==initialZone||!eligibleHealTarget(peer,p,skillId==='divine_ring'?2.5:6))return;
+            // Wait for a newly started incoming combat transaction too.
+            try{await p.stateTask}catch{}
+            if(peers.get(id)!==peer||peers.get(p.id)!==p||peer.zoneId!==initialZone||!eligibleHealTarget(peer,p,skillId==='divine_ring'?2.5:6))return;
+            const previous=Number(p.state.hp),delta=healAmount(previous,Number(p.state.maxHp),amount);if(!delta)return;
+            const hp=previous+delta;p.state={...p.state,hp,updatedAt:Date.now()};
+            send(p,{type:'partyHealApplied',skillId,sourceCharacterId:peer.id,sourceName:peer.name,targetCharacterId:p.id,amount:delta,hp,maxHp:p.state.maxHp});
+            zonePeers(p.zoneId,q=>send(q,{type:'playerState',playerId:p.playerId,characterId:p.id,name:p.name,zoneId:p.zoneId,x:p.x,y:p.y,direction:p.direction,state:p.state}),p.id);
+            partyPresence(p,true,true);
+          };
+          if(skillId==='divine_ring'){for(let n=0;n<4;n++)setTimeout(()=>{for(const p of group)apply(p).catch(e=>console.warn('party heal tick failed',e.code||e.name))},n*1000)}
+          else await apply(target);
+        }finally{peer.healRequestBusy=false}
         return;
       }
       if(m.type==='chat'&&typeof m.text==='string'){
@@ -110,7 +147,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         const text=m.text.trim().slice(0,300);if(text)broadcast({type:'chat',playerId:peer.playerId,characterId:peer.characterId,name:peer.name,zoneId:peer.zoneId,text});
       }
     }catch(e){console.error('world ws message error',e)}});
-    ws.on('close',async()=>{if(peers.get(id)!==peer)return;try{await peer.stateTask;await peer.reviveTask;await peer.runtimeWrite;await peer.moveWrite}catch{}if(peers.get(id)!==peer)return;peers.delete(id);try{await db.query('UPDATE smd_character_presence SET online=false,updated_at=now() WHERE character_id=$1',[id]);if(peer.state)await db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,peer.state.hp,peer.state.maxHp,peer.state.mp,peer.state.maxMp,peer.state.combatState,peer.state.targetId,peer.x,peer.y,peer.direction])}catch{}if(peer.authenticated)zonePeers(peer.zoneId,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId}),peer.id)});
+    ws.on('close',async()=>{if(peers.get(id)!==peer)return;try{await peer.stateTask;await peer.reviveTask;await peer.runtimeWrite;await peer.moveWrite}catch{}if(peers.get(id)!==peer)return;partyPresence(peer,false,true);peers.delete(id);try{await db.query('UPDATE smd_character_presence SET online=false,updated_at=now() WHERE character_id=$1',[id]);if(peer.state)await db.query(`INSERT INTO smd_character_runtime(character_id,zone_id,hp,max_hp,mp,max_mp,combat_state,target_id,x,y,direction,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) ON CONFLICT(character_id) DO UPDATE SET zone_id=EXCLUDED.zone_id,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,mp=EXCLUDED.mp,max_mp=EXCLUDED.max_mp,combat_state=EXCLUDED.combat_state,target_id=EXCLUDED.target_id,x=EXCLUDED.x,y=EXCLUDED.y,direction=EXCLUDED.direction,updated_at=now()`,[id,peer.zoneId,peer.state.hp,peer.state.maxHp,peer.state.mp,peer.state.maxMp,peer.state.combatState,peer.state.targetId,peer.x,peer.y,peer.direction])}catch{}if(peer.authenticated)zonePeers(peer.zoneId,p=>send(p,{type:'leave',playerId:peer.playerId,characterId:peer.characterId,zoneId:peer.zoneId}),peer.id)});
   });
   return {
     combatPosition:(zoneId,targetId)=>{const e=entityMap(String(zoneId)).get(String(targetId));if(!e||!Number.isFinite(e.x)||!Number.isFinite(e.y))return null;return {x:e.x,y:e.y,updatedAt:e.updatedAt}},
