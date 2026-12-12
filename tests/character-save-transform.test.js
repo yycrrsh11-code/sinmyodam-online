@@ -15,6 +15,9 @@ test('game stream hydrates a saved character and syncs completed actions',async(
   assert.match(output,/window\.__smdServerProcIds/);
   assert.match(output,/\/api\/world\/combat\/basic/);
   assert.match(output,/__smdPartyMastery/);
+  assert.match(output,/\/api\/world\/combat\/potion/);
+  assert.match(output,/await smdSaveQueue/);
+  assert.match(output,/smdActionQueue/);
   assert.match(output,/__smdApplyRevivePosition/);
   assert.match(output,/__smdLocalRoute\(region\)/);
   assert.match(output,/zoneId:\(\(\)=>/);

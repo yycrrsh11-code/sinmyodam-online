@@ -2,6 +2,7 @@ import {hashToken,cookieToken} from '../auth/session.js';
 import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,rollWeaponPassive,resolveChargedWeapon,resolveBellCharge,skillWeaponFit} from './combat-basic.js';
 import {derivePlayerMaxHp} from './combat-runtime.js';
 import {deriveCombatStats} from './combat-stats.js';
+import {consumePotion} from './recovery-potions.js';
 import {companionRoster,companionSupportTargets,COMPANION_SUPPORT} from './companion-runtime.js';
 import {enqueueBladeCombo,enqueueSkillHits} from './timed-hits.js';
 import {planSkillHits} from './skill-impact-plan.js';
@@ -156,6 +157,12 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
     if(req.method==='GET'&&u.pathname==='/api/world/combat/weapon-charge'){
       const rows=(await db.query(`SELECT weapon_group AS "group",charge,0::bigint AS "activeUntil",0::bigint AS "cooldownUntil" FROM smd_character_weapon_charge WHERE character_id=$1 UNION ALL SELECT 'bell',charge,active_until_ms,cooldown_until_ms FROM smd_character_bell_charge WHERE character_id=$1`,[c.id])).rows;
       return json(res,200,{success:true,serverNow:Date.now(),charges:rows.map(r=>({group:r.group,charge:Number(r.charge),activeUntil:Number(r.activeUntil),cooldownUntil:Number(r.cooldownUntil)}))});
+    }
+    if(req.method==='POST'&&u.pathname==='/api/world/combat/potion'){
+      if(!defs?.balance||!worldServer?.withPlayerRecovery)throw err('회복 서버가 준비되지 않았습니다.',503);
+      const request=await readJson(req);
+      const result=await worldServer.withPlayerRecovery(c.id,live=>consumePotion(db,defs,c.id,request,live));
+      return json(res,200,result);
     }
     if(req.method==='POST'&&u.pathname==='/api/world/combat/revive'){
       if(!defs?.balance)throw err('전투 서버가 준비되지 않았습니다.',503);
