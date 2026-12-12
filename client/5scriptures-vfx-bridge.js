@@ -1,6 +1,6 @@
 /* Five approved scripture effects; existing compact sprite runtime retained. */
 (function(){
-  const original=!!window.ShinmyodamScripturesVFX?.SKILLS;const M=original?{soul_ring:'팔문경',heal:'정심경',cleanse:'안토지신주',barrier:'팔문금사진경',divine_ring:'백살제해경'}:{soul_ring:'palmun',heal:'heal',cleanse:'anto',barrier:'geumsajin',divine_ring:'baeksal'};
+  const original=!!window.ShinmyodamScripturesVFX?.SKILLS;const M=original?{soul_ring:'palmun',heal:'jeongsim',cleanse:'antojisinju',barrier:'palmun_geumsajin',divine_ring:'baeksal_jehae'}:{soul_ring:'palmun',heal:'heal',cleanse:'anto',barrier:'geumsajin',divine_ring:'baeksal'};
   let fx;try{fx=window.ShinmyodamScripturesVFX?.create()}catch(e){console.warn('Scripture VFX unavailable',e)} 
   if(!fx)return;
   let cv,ctx,last=0,raf=0;const seen=new Map(),confirmed=new Map();
