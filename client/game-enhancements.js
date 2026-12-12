@@ -315,9 +315,9 @@
     tameSlotSignature=signature;
     tameSlots.replaceChildren(...Array.from({length:5},(_,i)=>{
       const slot=document.createElement('span');
-      const image=i<q.capacity?'gourd-filled':'gourd-empty';
+      const image=i<Math.min(q.used,q.capacity)?'gourd-filled':'gourd-empty';
       slot.style.cssText='display:block;width:100%;height:34px;background:url(/assets/icons/'+image+'.svg?v=2) center/contain no-repeat';
-      slot.setAttribute('aria-hidden','true');
+      slot.style.opacity=i<q.capacity?'1':'.38';slot.setAttribute('aria-hidden','true');
       return slot;
     }));
     tameSlots.setAttribute('role','img');
