@@ -7,6 +7,24 @@ export function archerEffect(save,key,now=Date.now()){
   return source&&e?.source34===source&&Number.isFinite(e.until)&&e.until>now&&e.until<=now+20000&&Number(e.amount)===10?10:0;
 }
 
+// Preserve the V64 common, cross-weapon and gourd-exclusive skill rules.
+export function skillWeaponFit(skill,weapon,catalog){
+  if(!skill||!weapon?.group)return 0;
+  const origin=catalog?.weapons?.[skill.linkedWeapon]?.group;
+  if(skill.animalSupportV32||origin==='gourd')return weapon.group==='gourd'?1:0;
+  if(skill.scope==='common')return 1;
+  if(!origin)return !skill.weapons?.length||skill.weapons.includes(weapon.group)?1:0;
+  if(origin===weapon.group)return 1;
+  return ['blade','spear'].includes(origin)&&['blade','spear'].includes(weapon.group)?.8:.5;
+}
+// Apply only the approved, time-bounded bell attack buff.
+export function approvedAttackBuff(save,magic,now=Date.now()){
+  const s=save?.s,e=s?.effects?.[magic?'magicAttack':'physicalAttack'],m=Number(s?.learned?.cleanse?.value);
+  if(!e||e.source34!=='cleanse'||!Number.isFinite(m)||m<0||m>100||
+     !Number.isFinite(e.until)||e.until<=now||e.until>now+15000)return 0;
+  const expected=.10+.08*m/100;
+  return Number.isFinite(e.amount)&&Math.abs(e.amount-expected)<1e-8?expected:0;
+}
 export function calculateBasicDamage(save,defs,rng=Math.random){
   const s=save?.s,weapon=defs.catalog?.weapons?.[s?.weapon],balance=defs.balance;
   if(!s||!weapon||!balance?.formula||!balance?.caps)return{error:'weapon'};
@@ -16,7 +34,7 @@ export function calculateBasicDamage(save,defs,rng=Math.random){
   const e=s.equipment||{};if(!e||typeof e!=='object'||Array.isArray(e)||Object.values(e).some(v=>!Number.isFinite(v)||Math.abs(v)>10000))return{error:'equipment'};
   const a=balance.actions?.[weapon.action],f=balance.formula,c=balance.caps;if(!a)return{error:'weapon'};
   const magic=a.type==='magic',ranged=a.range==='ranged',mainStat=magic?'SPI':ranged?'DEX':'STR';
-  const attack=stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(e.attack||0)+(e.weaponPhysical||0)+(magic?(e.magic||0)+(e.weaponMagic||0):(ranged?(e.rangedAttack||0):(e.meleeAttack||0)));
+  const attack=(stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(e.attack||0)+(e.weaponPhysical||0)+(magic?(e.magic||0)+(e.weaponMagic||0):(ranged?(e.rangedAttack||0):(e.meleeAttack||0))))*(1+approvedAttackBuff(save,magic));
   if(!Number.isFinite(attack)||attack<=0)return{error:'attack'};
   const skillPower=Math.max(.1,Number(f.skillBase)+Number(skills[weapon.training]||0)*Number(f.skillSlope));
   const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(e.hit||0)+(magic?(e.mhit||0):(e.phit||0))+archerEffect(save,'hit'),0,100);
@@ -92,13 +110,13 @@ export function calculateProcDamage(save,skill,defs,defense=0,rng=Math.random){
   const stats=s.stats||{},learned=s.learned?.[skill.id],mastery=Number(learned?.value)||0,training=Number(s.skills?.[skill.training])||0;
   const magic=skill.attackStat==='magic',ranged=skill.attackStat==='ranged',mainStat=magic?'SPI':ranged?'DEX':'STR',e=s.equipment||{};
   if(!Number.isFinite(stats[mainStat]))return{error:'stats'};
-  if(Array.isArray(skill.weapons)&&skill.weapons.length&&!skill.weapons.includes(weapon.group))return{error:'weapon'};
-  const f=balance.formula,c=balance.caps,atk=stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(Number(e.attack)||0)+(Number(e.weaponPhysical)||0)+(magic?(Number(e.magic)||0)+(Number(e.weaponMagic)||0):(ranged?(Number(e.rangedAttack)||0):(Number(e.meleeAttack)||0)));
+  const fit=skillWeaponFit(skill,weapon,defs.catalog);if(!fit)return{error:'weapon'};
+  const f=balance.formula,c=balance.caps,atk=(stats[mainStat]*Number(f[magic?'magic':ranged?'ranged':'melee'])+(Number(e.attack)||0)+(Number(e.weaponPhysical)||0)+(magic?(Number(e.magic)||0)+(Number(e.weaponMagic)||0):(ranged?(Number(e.rangedAttack)||0):(Number(e.meleeAttack)||0))))*(1+approvedAttackBuff(save,magic));
   const bonus=1+(skill.scope==='exclusive'?(Number(e.weaponDamage)||0):0)+(magic?(Number(e.magicDamage)||0):0)+(Number(e.directDamage)||0);
   const accuracy=clamp(Number(f.hitBase)+stats[magic?'SPI':'DEX']*Number(f.hitStat)+(Number(e.hit)||0)+(magic?(Number(e.mhit)||0):(Number(e.phit)||0))+archerEffect(save,'hit'),0,100);
   const critChance=clamp(Number(f.critBase)+stats[magic?'SPI':'SEN']*Number(f.critStat)+(magic?(Number(e.mcrit)||0):(Number(e.pcrit)||0)),0,c.crit);
   const critDamage=clamp(Number(c.baseCritDamage)+(Number(e.critDamage)||0),0,c.critDamage)/100;
-  const skillPower=Math.max(.1,Number(f.skillBase)+training*Number(f.skillSlope)),masteryMultiplier=1+mastery*Number(f.masterySlope??.002),fit=1;
+  const skillPower=Math.max(.1,Number(f.skillBase)+training*Number(f.skillSlope)),masteryMultiplier=1+mastery*Number(f.masterySlope??.002);
   let damage=0,hits=0;const count=Math.max(1,Math.min(20,Number(skill.hits)||1));
   for(let i=0;i<count;i++){
     if(rng()*100>=accuracy)continue;

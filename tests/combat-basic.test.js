@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,archerEffect,rollWeaponPassive,resolveChargedWeapon,resolveBellCharge} from '../server/combat-basic.js';
+import {calculateBasicDamage,calculateProcDamage,mitigateBasicDamage,rollParalysis,archerEffect,rollWeaponPassive,resolveChargedWeapon,resolveBellCharge,skillWeaponFit,approvedAttackBuff} from '../server/combat-basic.js';
 
 const defs={balance:{statMin:10,statMax:100,statTotal:350,skillMax:100,combatTotal:300,combatSkills:['무술','궁술','도술','신술','요괴술'],actions:{melee:{type:'physical',range:'melee'}},minIntervalMs:700,formula:{melee:1.2,ranged:1.2,magic:1.4,skillBase:.5,skillSlope:.01,hitBase:75,hitStat:.2,critBase:5,critStat:.12,defConstant:300,pdef:.8,mdefWis:.5,mdefSen:.3,dodgeBase:3,dodgeStat:.15,regenBase:.5,regenWis:.04},caps:{crit:50,critDamage:250,baseCritDamage:150,reduction:70,attackSpeed:100}},catalog:{weapons:{test_sword:{group:'blade',action:'melee',training:'무술',range:1.3,intervalMs:900,coefficient:1}}}};
 const save={s:{weapon:'test_sword',stats:{STR:10,DEX:10,VIT:10,SPI:10,WIS:10,SEN:10},skills:{무술:0,궁술:0,도술:0,신술:0,요괴술:0},equipment:{meleeAttack:24}}};
@@ -32,3 +32,21 @@ test('blade charge uses handoff gains and full charge plans four or five normal 
 test('spear triggers at full charge for 95 percent extra basic damage, then resets',()=>{assert.equal(resolveChargedWeapon('spear',0,100,100,1).charge,36);const a=resolveChargedWeapon('spear',94,0,100);assert.equal(a.activation.multiplier,.95);assert.equal(a.extraDamage,95);assert.equal(a.charge,0);assert.equal(resolveChargedWeapon('spear',94,0,0).charge,94);assert.equal(resolveChargedWeapon('fan',100,100,100),null)});
 
 test('bell gauge is active for 20 seconds then has a 20-second lockout',()=>{const a=resolveBellCharge({charge:91},100,true,0,1000);assert.equal(a.charge,0);assert.equal(a.activeUntil,21000);assert.equal(a.cooldownUntil,41000);assert.equal(a.bonus,.07);assert.equal(resolveBellCharge(a,0,true,0,20999).bonus,.03);assert.equal(resolveBellCharge(a,100,true,1,21000).charge,0);assert.equal(resolveBellCharge(a,100,true,1,41000).charge,23);assert.equal(resolveBellCharge({charge:30},100,false,0,1000).charge,30)});
+
+
+test('weapon fit retains original V64 group rules across all six weapons',()=>{
+ const groups=['blade','spear','bow','fan','bell','gourd'];
+ const catalog={weapons:Object.fromEntries(groups.map(group=>[group,{group}]))};
+ for(const origin of groups)for(const group of groups){
+  const expected=origin==='gourd'?(group==='gourd'?1:0):origin===group?1:['blade','spear'].includes(origin)&&['blade','spear'].includes(group)?.8:.5;
+  assert.equal(skillWeaponFit({scope:'exclusive',linkedWeapon:origin,weapons:[origin]},catalog.weapons[group],catalog),expected);
+  assert.equal(skillWeaponFit({scope:'common',linkedWeapon:origin},catalog.weapons[group],catalog),origin==='gourd'?(group==='gourd'?1:0):1);
+ }
+});
+test('approved An-to-jisinju attack buff is mastery scaled and expires',()=>{
+ const now=100000,x={s:{learned:{cleanse:{value:100}},effects:{physicalAttack:{source34:'cleanse',amount:.18,until:now+15000},magicAttack:{source34:'cleanse',amount:.18,until:now+15000}}}};
+ assert.ok(Math.abs(approvedAttackBuff(x,false,now)-.18)<1e-8);
+ assert.ok(Math.abs(approvedAttackBuff(x,true,now)-.18)<1e-8);
+ assert.equal(approvedAttackBuff(x,false,now+15000),0);
+ x.s.effects.physicalAttack.amount=.99;assert.equal(approvedAttackBuff(x,false,now),0);
+});
