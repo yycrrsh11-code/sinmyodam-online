@@ -23,7 +23,6 @@
   chuksaVfx.setSoundEnabled?.(false);
 
   let canvas, ctx, raf = 0, last = 0, activeUntil = 0;
-  const feedbackItems = [];
   const seen = new Map();
   const confirmed = new Map();
   const dpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
@@ -125,31 +124,6 @@
     }
   }
 
-  function drawFeedback(now) {
-    const keep = [];
-    for (const item of feedbackItems) {
-      const age = now - item.start;
-      if (age > 1150) continue;
-      keep.push(item);
-      const fade = 1 - age / 1150;
-      ctx.save();
-      ctx.globalAlpha = fade;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = '700 16px system-ui, sans-serif';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#14211ddd';
-      ctx.shadowColor = item.color;
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = item.color;
-      const y = item.y - 28 - age * 0.022;
-      ctx.strokeText(item.label, item.x, y);
-      ctx.fillText(item.label, item.x, y);
-      ctx.restore();
-    }
-    feedbackItems.splice(0, feedbackItems.length, ...keep);
-  }
-
   function frame(now) {
     raf = 0;
     if (document.hidden) return;
@@ -162,8 +136,7 @@
     spellVfx.draw(ctx, { left: -200, right: innerWidth + 200, top: -200, bottom: innerHeight + 200 });
     chuksaVfx.update(dt);
     chuksaVfx.draw(ctx, { left: -200, right: innerWidth + 200, top: -200, bottom: innerHeight + 200 });
-    drawFeedback(now);
-    if (now < activeUntil || feedbackItems.length) raf = requestAnimationFrame(frame);
+    if (now < activeUntil) raf = requestAnimationFrame(frame);
     else last = 0;
   }
 
@@ -178,21 +151,6 @@
     if (message?.type !== 'combatEvent' || !fanIds.has(message.event?.id)) return;
     if (String(message.characterId) === String(window.__smdWorldSocket?.identity?.characterId)) return;
     castFan(message.event, null, true);
-  });
-
-  addEventListener('smd-combat-feedback', event => {
-    const detail = event.detail || {};
-    const outcome = detail.outcome;
-    const labels = { hit: detail.critical ? '치명타' : '적중', miss: '빗나감' };
-    const label = String(detail.label || labels[outcome] || (outcome === 'blocked'
-      ? /사거리|거리/.test(String(detail.reason || '')) ? '사거리 밖' : /대기|쿨타임/.test(String(detail.reason || '')) ? '공격 대기' : '공격 실패'
-      : '공격 실패')).slice(0, 18);
-    const colors = { hit: '#fff0c2', miss: '#c9d7d3', blocked: '#f0c588' };
-    const point = worldPoint(detail.target) || worldPoint(currentWorldTarget().caster) || { x: innerWidth / 2, y: innerHeight / 2 };
-    feedbackItems.push({ x: point.x, y: point.y, start: performance.now(), label, color: colors[outcome] || '#f0c588' });
-    while (feedbackItems.length > 12) feedbackItems.shift();
-    activeUntil = Math.max(activeUntil, performance.now() + 1150);
-    wake();
   });
 
   const dispatch = (e, state, points) => {
