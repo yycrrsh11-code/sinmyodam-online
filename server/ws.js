@@ -84,7 +84,7 @@ export function attachWorld(server,db,getDefinitions=()=>null){
         const defs=getDefinitions(),derivedMaxHp=derivePlayerMaxHp(peer.saveData,defs);
         let maxHp=derivedMaxHp|| (peer.state?Math.max(1,Math.min(100000000,Number(peer.state.maxHp)||reportedMaxHp)):reportedMaxHp);
         let hp=peer.state?Math.min(maxHp,Math.max(0,Number(peer.state.hp)||0)):Math.min(maxHp,reportedHp);
-        if(peer.state&&peer.lastHpProcessAt){const elapsed=Math.max(0,Math.min(2,(now-peer.lastHpProcessAt)/1000));hp=Math.min(maxHp,hp+deriveHpRegenPerSecond(peer.saveData,defs)*elapsed)}peer.lastHpProcessAt=now;
+        if(peer.state&&hp>0&&peer.lastHpProcessAt){const elapsed=Math.max(0,Math.min(2,(now-peer.lastHpProcessAt)/1000));hp=Math.min(maxHp,hp+deriveHpRegenPerSecond(peer.saveData,defs)*elapsed)}peer.lastHpProcessAt=now;
         const mp=Math.max(0,Math.min(maxMp,Number(v.mp)||0)),combatState=['idle','combat','dead','moving'].includes(v.combatState)?v.combatState:'idle',targetId=typeof v.targetId==='string'?v.targetId.slice(0,100):null,stance=['dodge','block'].includes(v.stance)?v.stance:'none';
         const incomingHits=[];if(peer.zoneId!=='village'&&peer.state&&hp>0&&combatState==='combat'&&defs?.balance){
           const mobs=(await db.query(`SELECT e.entity_id AS id,e.x,e.y,t.attack,t.interval_ms AS "intervalMs",t.attack_range AS "attackRange",t.attack_type AS "attackType" FROM smd_world_entities e JOIN smd_world_monster_templates t ON t.monster_id=e.monster_id WHERE e.zone_id=$1 AND e.hp>0 AND (e.paralyzed_until IS NULL OR e.paralyzed_until<=to_timestamp($4/1000.0)) AND sqrt(power(e.x-$2,2)+power(e.y-$3,2))<=t.attack_range ORDER BY sqrt(power(e.x-$2,2)+power(e.y-$3,2)) LIMIT 12`,[peer.zoneId,peer.x,peer.y,now])).rows;
