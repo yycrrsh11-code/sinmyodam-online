@@ -36,3 +36,10 @@ for label,pattern in [('worldRequest',r'(?:async\s+)?function\s+worldRequest\s*\
         snippet=re.sub(r'data:[^"\']{100,}','[asset]',s[a:b])
         print('SMD route source',label,i,snippet[:2400])
 PY
+
+# Optional release asset; verify each original file before installing.
+if curl -fsSL --connect-timeout 8 --max-time 90 "https://github.com/yycrrsh11-code/sinmyodam-online/releases/download/v0.1.0/SINMYODAM_ORIGINAL_VFX_ASSETS.zip" -o "$tmp/original-vfx.zip"; then
+  python3 scripts/install-original-vfx.py "$tmp/original-vfx.zip"
+else
+  echo "SMD original VFX pack missing; compact bell and spirit remain; Pacheon original unavailable" >&2
+fi

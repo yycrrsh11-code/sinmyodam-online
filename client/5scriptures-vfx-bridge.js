@@ -1,6 +1,6 @@
 /* Five approved scripture effects; existing compact sprite runtime retained. */
 (function(){
-  const M={soul_ring:'palmun',heal:'heal',cleanse:'anto',barrier:'geumsajin',divine_ring:'baeksal'};
+  const original=!!window.ShinmyodamScripturesVFX?.SKILLS;const M=original?{soul_ring:'팔문경',heal:'정심경',cleanse:'안토지신주',barrier:'팔문금사진경',divine_ring:'백살제해경'}:{soul_ring:'palmun',heal:'heal',cleanse:'anto',barrier:'geumsajin',divine_ring:'baeksal'};
   let fx;try{fx=window.ShinmyodamScripturesVFX?.create()}catch(e){console.warn('Scripture VFX unavailable',e)} 
   if(!fx)return;
   let cv,ctx,last=0,raf=0;const seen=new Map(),confirmed=new Map();
@@ -16,13 +16,13 @@
     const d=Math.min(devicePixelRatio||1,1.5),w=Math.round(innerWidth*d),h=Math.round(innerHeight*d);
     if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
     ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,innerWidth,innerHeight);
-    const dt=last?Math.min(.1,Math.max(0,(now-last)/1000)):0;last=now;fx.update(dt);fx.render(ctx);
+    const dt=last?Math.min(.1,Math.max(0,(now-last)/1000)):0;last=now;fx.update(original?dt*1000:dt);fx.render(ctx);
     if(fx.getActiveCount()>0)raf=requestAnimationFrame(frame);else{last=0;cv.hidden=true}
   }
   function play(name,q){
     if(!pointOK(q)||document.hidden||fx.getActiveCount()>=16)return;
     if(q.x<-150||q.y<-150||q.x>innerWidth+150||q.y>innerHeight+150)return;
-    fx.play(name,q);if(cv)cv.hidden=false;if(!raf)raf=requestAnimationFrame(frame);return true
+    fx.play(name,{...q,showValue:false});if(cv)cv.hidden=false;if(!raf)raf=requestAnimationFrame(frame);return true
   }
   function once(key){const now=Date.now();for(const [k,t] of seen){if(now-t>5000)seen.delete(k);else break}if(seen.has(key))return false;seen.set(key,now);if(seen.size>256)seen.delete(seen.keys().next().value);return true}
   function cast(e,o,t,remote,source){
@@ -48,5 +48,6 @@
     if(m.event?.id==='fan_spirit')return;
     if(String(m.characterId)!==String(window.__smdWorldSocket?.identity?.characterId))cast(m.event,null,null,true,m.characterId);
   });
+  window.__smdBellVfxStatus={original,ready:true,skills:Object.keys(M)};
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;last=0;fx.clear();if(cv)cv.hidden=true}});
 })();
