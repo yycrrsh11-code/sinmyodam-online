@@ -12,3 +12,7 @@ Migrations 017–018 and companion-taming implement a server-only transaction en
 
 ## Typed pickup stage
 Adds server-only typed grants, original inventory capacity, independent gear instances/options/durability, gold economy audit, party split receipt and grant revisions. All recipient grant plans are checked before writing. The service requires a surrounding transaction to mark the drop picked and rotate the party cursor; it is intentionally not exposed through the live pickup route. Existing save writers and client do not yet reconcile revisioned grants; do not enable the companion flags until every writer and receipt consumer is integrated. Pet contact eligibility needs a trusted server position and collision predicate; no client coordinates are accepted as authority. Mock tests are not PostgreSQL or game tests.
+
+
+## Save synchronization (server)
+Migration 020 records a per-character ordered grant event in the grant transaction. SMD_COMPANION_SYNC=1 gates the save revision checks and ownership projection on both client full-save writers (PUT and basic combat payload) and the authenticated read-only sync endpoint. Keep disabled until client receipt reconciliation is installed and verified. This does not authorize all legacy inventory mutations, nor connect capture/tame movement or companion combat.

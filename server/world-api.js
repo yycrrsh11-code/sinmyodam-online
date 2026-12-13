@@ -9,6 +9,7 @@ import {enqueueBladeCombo,enqueueSkillHits} from './timed-hits.js';
 import {planSkillHits} from './skill-impact-plan.js';
 import {skillEligibility,skillMpCost,skillTargets,skillSearchRadius} from './combat-skills.js';
 import {splitPartyDrop,partyMasteryMultiplier} from './party-rewards.js';
+import {prepareCompanionSave,readCompanionSync} from './companion-save-sync.js';
 import {gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
 
@@ -68,6 +69,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
         await tx.query('BEGIN');
         const prior=(await tx.query('SELECT result FROM smd_world_combat_requests WHERE character_id=$1 AND request_id=$2',[c.id,requestId])).rows[0];
         if(prior){result=prior.result;await tx.query('COMMIT');return json(res,200,result)}
+        if(x.save&&process.env.SMD_COMPANION_SYNC==='1'){validateSave(x.save,defs);x.save=await prepareCompanionSave(tx,c.id,x.save)}
         let saved,state;
         if(x.save&&x.position){
           validateSave(x.save,defs);const p=x.position;if(typeof p.zoneId!=='string'||p.zoneId.length>64||!Number.isFinite(p.x)||!Number.isFinite(p.y))throw err('위치가 올바르지 않습니다.');
@@ -178,6 +180,10 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
       const now=Date.now(),roster=companionRoster(saved,defs,now),support=Object.entries(COMPANION_SUPPORT).map(([id,cfg])=>({id,name:cfg.name,targets:companionSupportTargets(saved,defs,id,now)}));
       return json(res,200,{success:true,roster,support});
     }
+    if(req.method==='GET'&&u.pathname==='/api/world/companion-sync'){
+      if(process.env.SMD_COMPANION_SYNC!=='1')return json(res,200,{success:true,enabled:false});
+      const tx=await db.connect();try{await tx.query('BEGIN');const result=await readCompanionSync(tx,c.id,u.searchParams.get('after'));await tx.query('COMMIT');return json(res,200,{...result,enabled:true})}catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}
+    }
     if(u.pathname==='/api/world/save'){
       if(req.method==='GET'){
         const r=await db.query('SELECT save_data AS save,save_version AS version,updated_at AS "updatedAt" FROM smd_character_saves WHERE character_id=$1',[c.id]);
@@ -185,6 +191,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
       }
       if(req.method==='PUT'){
         const x=await readJson(req,8*1024*1024),s=x.save;validateSave(s,defs);
+        if(process.env.SMD_COMPANION_SYNC==='1'){const tx=await db.connect();try{await tx.query('BEGIN');const prepared=await prepareCompanionSave(tx,c.id,s);const result=await tx.query('INSERT INTO smd_character_saves(character_id,save_version,save_data,updated_at) VALUES($1,1,$2::jsonb,now()) ON CONFLICT(character_id) DO UPDATE SET save_version=1,save_data=EXCLUDED.save_data,updated_at=now() RETURNING updated_at AS "updatedAt"',[c.id,JSON.stringify(prepared)]);await tx.query('COMMIT');return json(res,200,{success:true,updatedAt:result.rows[0]?.updatedAt??null})}catch(e){await tx.query('ROLLBACK');throw e}finally{tx.release()}}
         const r=await db.query('INSERT INTO smd_character_saves(character_id,save_version,save_data,updated_at) VALUES($1,1,$2::jsonb,now()) ON CONFLICT(character_id) DO UPDATE SET save_version=1,save_data=EXCLUDED.save_data,updated_at=now() RETURNING updated_at AS "updatedAt"',[c.id,JSON.stringify(s)]);
         return json(res,200,{success:true,updatedAt:r.rows[0]?.updatedAt??null});
       }
@@ -294,5 +301,5 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
       return json(res,200,await partyState(db,c));
     }
     console.warn('Unmatched world API',req.method,u.pathname.slice(0,160));json(res,404,{success:false,error:'월드 API를 찾을 수 없습니다.'});return true;
-  }catch(e){const code=Number.isInteger(e.code)?e.code:500;if(u.pathname==='/api/world/save'||u.pathname==='/api/world/combat/basic'){if(code!==429)console.warn('World request rejected',req.method,u.pathname,code,code<500?e.message:(e.stack||e.code||e.name))}json(res,code,{success:false,error:code<500?e.message:'월드 API 오류'});return true}
+  }catch(e){const code=Number.isInteger(e.code)?e.code:500;if(u.pathname==='/api/world/save'||u.pathname==='/api/world/combat/basic'){if(code!==429)console.warn('World request rejected',req.method,u.pathname,code,code<500?e.message:(e.stack||e.code||e.name))}json(res,code,{success:false,error:code<500?e.message:'월드 API 오류',...(e.companionSync?{companionSync:true}:{})});return true}
 }

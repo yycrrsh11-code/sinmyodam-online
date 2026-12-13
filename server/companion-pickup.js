@@ -68,7 +68,9 @@ export async function grantCompanionDrop(tx,drop,receivers,cursor,defs,now,makeI
   if(revision==null)throw Error('grant revision missing');
   p.save.s.companionGrantRevision=String(revision);
   await tx.query('UPDATE smd_character_saves SET save_data=$2::jsonb,updated_at=now() WHERE character_id=$1',[p.characterId,JSON.stringify(p.save)]);
-  grants.push({characterId:p.characterId,revision:String(revision),...p.grant});
+  const event={...p.grant,dropId:drop.id,at:now};
+  await tx.query('INSERT INTO smd_companion_grant_events(character_id,revision,grant_data) VALUES($1,$2,$3::jsonb)',[p.characterId,String(revision),JSON.stringify(event)]);
+  grants.push({characterId:p.characterId,revision:String(revision),...event});
  }
  const result={success:true,dropId:drop.id,grants,nextCursor};
  await tx.query('INSERT INTO smd_companion_pickup_receipts(drop_id,result) VALUES($1,$2::jsonb)',[drop.id,JSON.stringify(result)]);
