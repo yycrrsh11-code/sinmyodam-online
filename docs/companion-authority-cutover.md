@@ -16,3 +16,7 @@ Adds server-only typed grants, original inventory capacity, independent gear ins
 
 ## Save synchronization (server)
 Migration 020 records a per-character ordered grant event in the grant transaction. SMD_COMPANION_SYNC=1 gates the save revision checks and ownership projection on both client full-save writers (PUT and basic combat payload) and the authenticated read-only sync endpoint. Keep disabled until client receipt reconciliation is installed and verified. This does not authorize all legacy inventory mutations, nor connect capture/tame movement or companion combat.
+
+
+## Client receipt reconciliation
+The streamed legacy client checks the opt-in sync flag before action/state requests, replays ordered receipt deltas without replacing unrelated local inventory, and refreshes snapshots after explicit stale-revision responses from both save paths. No missing receipt or older ownership revision is silently accepted. These paths remain staged, disabled on production. This is not the complete companion authority cutover: typed pickup HTTP transaction, taming ticks and world movement/remote rendering, support and combat authority, and real database/browser tests remain. Legacy localStorage and concurrent sessions require end-to-end verification.
