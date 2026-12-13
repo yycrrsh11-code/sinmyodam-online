@@ -133,7 +133,7 @@ export async function worldApi(req,res,u,db,defs=null,worldServer=null){
           chargeResult=resolveChargedWeapon(weapon.group,gauge?.charge,saved.save_data.s?.skills?.[weapon.training],basicDamage,chargeSkillHits);
           if(chargeResult){
             // Spear resolves immediately; sword commits the remaining hits to the durable timed queue.
-            if(chargeResult.activation?.id==='pacheon_ilseomchang'){damageMap.set(String(row.id),(damageMap.get(String(row.id))||0)+chargeResult.extraDamage);chargeResult.visual={id:'pacheon_ilseomchang',phase:'start',eventId:String(c.id)+':'+requestId+':pacheon',sourceCharacterId:String(c.id),caster:{x:Number(state.x),y:Number(state.y)},target:{x:Number(row.x),y:Number(row.y)}};}
+            if(chargeResult.activation?.id==='pacheon_ilseomchang'){damageMap.set(String(row.id),(damageMap.get(String(row.id))||0)+chargeResult.extraDamage);chargeResult.visual={id:'pacheon_ilseomchang',phase:'start',eventId:String(c.id)+':'+requestId+':pacheon',at:now,zoneId:String(row.zoneId),targetId:String(row.id),sourceCharacterId:String(c.id),caster:{x:Number(state.x),y:Number(state.y)},target:{x:Number(row.x),y:Number(row.y)}};}
             if(chargeResult.activation?.id==='blade_combo'){
               if(hp>(damageMap.get(String(row.id))||0)){
                 await enqueueBladeCombo(tx,{characterId:c.id,requestId,zoneId:row.zoneId,targetId:row.id,deathCount,activation:chargeResult.activation,now});
